@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#6fa3f7"/><stop offset="1" stop-color="#3a66cf"/></linearGradient>
+<linearGradient id="water" x2="0" y2="1"><stop stop-color="#2f59bd"/><stop offset="1" stop-color="#1d3a8a"/></linearGradient>
+<linearGradient id="body" x2="0" y2="1"><stop offset=".45" stop-color="#fff"/><stop offset="1" stop-color="#d5e2fb"/></linearGradient>
+<clipPath id="tile"><path d="M512 100C808 100 924 216 924 512S808 924 512 924 100 808 100 512 216 100 512 100Z"/></clipPath>
+<filter id="shadow" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dy="10" stdDeviation="12" flood-opacity=".3"/></filter>
+</defs>
+<g filter="url(#shadow)"><path d="M512 100C808 100 924 216 924 512S808 924 512 924 100 808 100 512 216 100 512 100Z" fill="#3a66cf"/></g>
+<g clip-path="url(#tile)">
+<rect x="100" y="100" width="824" height="824" fill="url(#sky)"/>
+<g transform="translate(77 126) scale(8.24)">
+<path d="M70 29.500C77 29.500 84.500 32 87.500 36C83.500 41 76 42 69 41Z" fill="#ff9440"/>
+<path d="M22 54C30 60 37 58 43 52C38 46 36 41 36 36C36 25 44 18 54 18C64 18 71 25 72 34C72 41 69 46 65 50C74 54 79 60 78 67C76 78 65 83 50 83C32 83 21 72 22 54Z" fill="url(#body)"/>
+<circle cx="59.500" cy="32" r="3.700" fill="#1f3570"/>
+<path d="M39 61C46 67 55 67 61 60" fill="none" stroke="#a9c0ee" stroke-width="4" stroke-linecap="round"/>
+</g>
+<path d="M100 730C170 700 238 700 306 730S442 760 512 730 648 700 718 730 854 760 924 730V924H100Z" fill="url(#water)"/>
+</g></svg>

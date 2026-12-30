@@ -1,0 +1,5 @@
+{
+  "download": "https://github.com/nickeelodeon/underduck/releases/download/v0.2.0/Underduck-0.2.0.zip",
+  "source": "https://github.com/nickeelodeon/underduck",
+  "requires": "macOS 14.2 or later"
+}

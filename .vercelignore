@@ -1,0 +1,7 @@
+# Only the website goes to Vercel
+/*
+!/site
+!/assets
+!/CHANGELOG.md
+!/vercel.json
+site/dist

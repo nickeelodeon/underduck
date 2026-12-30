@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Underduck: a volume control for every app on your Mac</title>
+<meta name="description" content="Give every Mac app its own volume, and have your music get quieter when a call starts.">
+<meta name="theme-color" content="#9cc3ff">
+<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="home">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="buds" viewBox="0 0 120 120"><g fill="#fff"><path d="M32 22c-15 0-24 10-24 23s9 21 20 21l5-1v31a8 8 0 0 0 16 0V42c0-12-6-20-17-20Z"/><path d="M88 22c15 0 24 10 24 23s-9 21-20 21l-5-1v31a8 8 0 0 1-16 0V42c0-12 6-20 17-20Z"/></g><g fill="#10245c"><ellipse cx="25" cy="42" rx="5" ry="9"/><ellipse cx="95" cy="42" rx="5" ry="9"/></g></symbol><symbol id="speaker" viewBox="0 0 120 120"><rect x="26" y="8" width="68" height="104" rx="16" fill="#fff"/><g fill="#10245c"><circle cx="60" cy="34" r="10"/><circle cx="60" cy="77" r="23"/></g><circle cx="60" cy="77" r="9" fill="#fff"/></symbol></svg>
+<header class="top"><a class="brand" href="index.html"><img src="icon.svg" alt="" width="40" height="40">Underduck</a><nav><a href="#details">How it works</a><a href="updates.html">Updates</a></nav></header>
+<main>
+<section class="pond" id="pond">
+  <div class="pitch">
+    <h1>Turn down one app, not your whole Mac.</h1>
+    <p>Underduck gives every app its own volume. When a call starts, it lowers your music for you.</p>
+    <div class="get">{{download}}<p>{{terms}}</p></div>
+  </div>
+  <div class="try">
+    <div class="panel" id="panel" role="group" aria-label="Underduck demo">
+      <p class="out"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" aria-hidden="true"><path d="M2.500 12v-2a6.500 6.500 0 0 1 13 0v2"/><rect x="1.500" y="11" width="3.500" height="5" rx="1.500"/><rect x="13" y="11" width="3.500" height="5" rx="1.500"/></svg>AirPods Pro</p>
+      <div class="oncall" id="oncall" hidden><p><b>On a call</b><br><span id="callnote">Other apps are quieter</span></p><button id="restore" type="button">Restore</button></div>
+      <div id="rows"></div>
+    </div>
+    <div class="play"><button id="sound" type="button" aria-pressed="false">Play sound</button><button id="call" type="button" aria-pressed="false">Start a call</button></div>
+    <p class="hint">Press Play sound, then drag Music and watch the duck.</p>
+  </div>
+  <div class="float" id="duck"><div class="bob">{{duck}}</div></div>
+  <svg class="wave" viewBox="0 0 1440 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 30C120 4 240 4 360 30S600 56 720 30 960 4 1080 30 1320 56 1440 30V60H0Z"/></svg>
+</section>
+
+<div class="under" id="details">
+<section class="calls">
+  <h2>Someone calls. The music ducks.</h2>
+  <p>Join a call in Zoom, Discord, Teams, Slack, FaceTime or your browser, and everything else gets quieter. Hang up, and it comes back to where you had it.</p>
+  <figure>
+    <div class="scene" role="img" aria-label="Music plays at 80%, drops to 24% when a call starts, and returns to 80% after you hang up.">
+      <svg class="bars" id="bars" viewBox="0 0 1440 300" preserveAspectRatio="none"></svg>
+      <div class="rider one">{{duck}}</div><div class="rider two">{{duck}}</div><div class="rider three">{{duck}}</div>
+      <svg class="talk" viewBox="0 0 220 130"><path d="M22 0H198a22 22 0 0 1 22 22V88a22 22 0 0 1-22 22H122l-12 18-12-18H22A22 22 0 0 1 0 88V22A22 22 0 0 1 22 0Z" fill="#1f7d41"/><g fill="#fff"><rect x="12" y="12" width="94" height="86" rx="12" opacity=".18"/><rect x="114" y="12" width="94" height="86" rx="12" opacity=".18"/><circle cx="59" cy="44" r="15"/><path d="M31 98a28 30 0 0 1 56 0Z"/><circle cx="161" cy="44" r="15"/><path d="M133 98a28 30 0 0 1 56 0Z"/></g></svg>
+      <p class="tag one"><b>80%</b>Music playing</p><p class="tag two"><b>24%</b>On a call</p><p class="tag three"><b>80%</b>You hang up</p>
+    </div>
+    <figcaption>Shown with calls set to lower other apps to 30% of their level. You choose how far they drop.</figcaption>
+  </figure>
+</section>
+
+<section class="delay" id="delay">
+  <svg class="edge" viewBox="0 0 1440 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 30C120 4 240 4 360 30S600 56 720 30 960 4 1080 30 1320 56 1440 30V60H0Z"/></svg>
+  <div class="words"><h2>Voices that match lips</h2>
+    <p>Changing one app’s volume means catching its sound and playing it back. Take too long, and people on screen look dubbed.</p>
+    <p>The usual way held sound back for a fifth of a second on our AirPods. We built Underduck differently to cut that down.</p>
+    <button type="button" id="talk">Watch them talk</button></div>
+  <div class="talker late"><div class="face">{{talker}}</div><p><b>205 ms</b>late, the usual way</p></div>
+  <div class="talker ours"><div class="face">{{talker}}</div><p><b>53 ms</b>late, with Underduck</p></div>
+  <p class="small">The ducks are slowed down 6 times so you can see the gap. Delay added on AirPods Pro, measured with a test tone during development. Apps left at 100% get no added delay.</p>
+  <svg class="edge last" viewBox="0 0 1440 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 30C120 4 240 4 360 30S600 56 720 30 960 4 1080 30 1320 56 1440 30V60H0Z"/></svg>
+</section>
+
+<section class="levels" id="levels">
+  <div class="outputs" role="group" aria-label="Choose an output">
+    <button type="button" data-out="0" aria-pressed="true"><svg viewBox="0 0 120 120" aria-hidden="true"><use href="#buds"/></svg>AirPods</button>
+    <button type="button" data-out="1" aria-pressed="false"><svg viewBox="0 0 120 120" aria-hidden="true"><use href="#speaker"/></svg>Speakers</button>
+  </div>
+  <div class="panel" id="remembered"></div>
+  <div class="words"><h2>It remembers what you like, where you like it</h2>
+    <p>Quiet in your headphones, louder on your speakers. Set an app once on each, and Underduck switches levels when you switch outputs. Pick one to see.</p></div>
+</section>
+
+<section class="path">
+  <h2>Your sound goes straight through</h2>
+  <div class="flow">
+    <div><svg viewBox="0 0 120 120" aria-hidden="true"><rect x="14" y="14" width="92" height="92" rx="24" fill="#d8435b"/><g fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M50 76V42l30-7v34"/><circle cx="42" cy="76" r="8" fill="#fff"/><circle cx="72" cy="69" r="8" fill="#fff"/></g></svg><p>An app plays</p></div>
+    <svg class="sound" viewBox="0 0 200 80" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40Q12.500-30 25 40T50 40 75 40 100 40 125 40 150 40 175 40 200 40"/></svg>
+    <div><img src="icon.svg" alt="" width="120" height="120"><p>Underduck turns it down</p></div>
+    <svg class="sound" viewBox="0 0 200 80" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40Q12.500 18 25 40T50 40 75 40 100 40 125 40 150 40 175 40 200 40"/></svg>
+    <div><svg viewBox="0 0 120 120" aria-hidden="true"><use href="#buds"/></svg><p>You hear it</p></div>
+  </div>
+  <p>macOS only lets an app change another app’s sound if you allow audio recording, so Underduck has to ask. It doesn’t save your sound or send it anywhere.</p>
+</section>
+
+{{install}}
+
+<section class="facts">
+  <h2>Good to know</h2>
+  <dl>
+    <div><dt>What if I leave an app at 100%?</dt><dd>Underduck doesn’t touch its sound at all.</dd></div>
+    <div><dt>Can it make an app louder than 100%?</dt><dd>No. It only turns apps down.</dd></div>
+    <div><dt>Will an app blast me when it opens?</dt><dd>On macOS 26 and later, an app you’ve turned down starts at that level. On older versions, you may hear a moment at full volume first.</dd></div>
+    {{sourceFact}}
+    <div><dt>What doesn’t work well yet?</dt><dd>This is an early beta. Call detection has passed simulated calls, but we haven’t tried it on a real one yet. If you record or share all of your Mac’s sound, others may hear an app twice. And after a quiet spell, sound can start up to a third of a second late before it catches up.</dd></div>
+  </dl>
+  <p class="latest"><b>New in {{latestVersion}}, {{latestDate}}.</b> {{latestIntro}} <a href="updates.html">See every update</a></p>
+</section>
+
+<section class="end"><h2>Give your music somewhere to hide.</h2><div class="get">{{download}}<p>{{terms}}</p></div>
+<div class="hiding" aria-hidden="true"><i></i><i></i><i></i>{{duck}}</div></section>
+</div>
+</main>
+<footer><p>Underduck isn’t affiliated with Apple. Mac and AirPods are trademarks of Apple Inc.</p><nav>{{source}}<a href="updates.html">Updates</a></nav></footer>
+<script src="demo.js"></script>
+</body></html>

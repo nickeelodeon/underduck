@@ -1,0 +1,126 @@
+// The working panel at the top of the home page. All sound is made in the browser, and only after a click.
+(() => {
+  const $ = id => document.getElementById(id), pond = $('pond'), DUCK = 0.3
+  const art = {
+    music: '<path d="M7 15V4l9-2v11"/><circle cx="5" cy="15" r="2.200" fill="currentColor"/><circle cx="14" cy="13" r="2.200" fill="currentColor"/>',
+    game: '<rect x="1.500" y="5" width="15" height="9" rx="4.500"/><path d="M5.500 8v3M4 9.500h3M12.500 9.500h.010"/>',
+    call: '<rect x="1.500" y="4.500" width="10" height="9" rx="2.500"/><path d="M11.500 8l5-2.500v7l-5-2.500"/>',
+  }
+  const apps = [
+    { id: 'music', name: 'Music', vol: 0.8, color: '#d8435b' }, { id: 'game', name: 'Game', vol: 0.6, color: '#7a4fc4' },
+    { id: 'call', name: 'Video call', vol: 1, color: '#1f7d41' },
+  ]
+  let calling = false, restored = false, sound = null
+  const heard = a => a.muted ? 0 : a.vol * (calling && !restored && a.id !== 'call' ? DUCK : 1)
+
+  for (const a of apps) {
+    const r = a.row = document.createElement('div')
+    r.className = 'row'
+    r.innerHTML = `<span class="set"></span><span class="now"></span><span class="mark"></span><input type="range" min="0" max="100" aria-label="${a.name} volume"><p>${a.name}<b></b></p>
+      <button type="button" style="background:${a.color}"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${art[a.id]}</svg></button>`
+    const input = r.querySelector('input'), hold = on => { r.classList.toggle('held', on); if (a.id === 'music') $('duck').classList.toggle('held', on) }
+    input.addEventListener('input', () => { a.vol = input.value / 100; a.muted = false; draw() })
+    input.addEventListener('pointerdown', () => hold(true))
+    for (const e of ['pointerup', 'pointercancel', 'blur']) input.addEventListener(e, () => hold(false))
+    r.querySelector('button').addEventListener('click', () => { a.muted = !a.muted; draw() })
+    $('rows').append(r)
+  }
+
+  function draw() {
+    for (const a of apps) {
+      const now = heard(a), low = a.muted || now < a.vol - 0.001, q = s => a.row.querySelector(s)
+      a.row.hidden = a.id === 'call' && !calling
+      a.row.classList.toggle('muted', !!a.muted)
+      q('.now').style.width = now * 100 + '%'
+      q('.set').style.width = low ? a.vol * 100 + '%' : 0
+      q('.mark').hidden = !low
+      q('.mark').style.left = `clamp(12px, calc(${a.vol * 100}% - 3px), calc(100% - 15px))`
+      q('b').textContent = a.muted ? 'Muted' : Math.round(now * 100) + '%'
+      q('input').value = Math.round(a.vol * 100)
+      q('button').setAttribute('aria-label', (a.muted ? 'Unmute ' : 'Mute ') + a.name)
+      if (sound) sound.level(a.id, a.id === 'call' && !calling ? 0 : now * now)
+    }
+    $('duck').style.setProperty('--vol', heard(apps[0]))
+    $('oncall').hidden = !calling
+    $('callnote').textContent = restored ? 'Other apps are back up' : 'Other apps are quieter'
+    $('restore').textContent = restored ? 'Lower' : 'Restore'
+    $('call').textContent = calling ? 'Hang up' : 'Start a call'
+    $('call').setAttribute('aria-pressed', calling)
+    $('sound').textContent = sound ? 'Stop sound' : 'Play sound'
+    $('sound').setAttribute('aria-pressed', !!sound)
+    pond.classList.toggle('playing', !!sound)
+  }
+  $('call').addEventListener('click', () => { calling = !calling; restored = false; draw() })
+  $('restore').addEventListener('click', () => { restored = !restored; draw() })
+  $('sound').addEventListener('click', () => { if (sound) { sound.stop(); sound = null } else sound = makeSound(); draw() })
+  document.addEventListener('visibilitychange', () => { if (document.hidden && sound) { sound.stop(); sound = null; draw() } })
+
+  // A small looping tune, a few game blips, and a wordless voice for the call.
+  function makeSound() {
+    const Ctx = window.AudioContext || window.webkitAudioContext
+    if (!Ctx) return null
+    const ctx = new Ctx(), out = ctx.createGain(), gains = {}
+    out.gain.value = 1.1; out.connect(ctx.destination)
+    for (const a of apps) { gains[a.id] = ctx.createGain(); gains[a.id].gain.value = 0; gains[a.id].connect(out) }
+    const note = (to, type, midi, at, len, vol) => {
+      const o = ctx.createOscillator(), g = ctx.createGain()
+      o.type = type; o.frequency.value = 440 * 2 ** ((midi - 69) / 12)
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, at + len)
+      o.connect(g).connect(gains[to]); o.start(at); o.stop(at + len + 0.02)
+    }
+    const syllable = (at, pitch) => {
+      const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain(), len = 0.13 + Math.random() * 0.12
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(pitch * (0.95 + Math.random() * 0.2), at); o.frequency.linearRampToValueAtTime(pitch * 0.92, at + len)
+      f.type = 'bandpass'; f.Q.value = 3; f.frequency.value = 450 + Math.random() * 900
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.8, at + 0.03); g.gain.linearRampToValueAtTime(0, at + len)
+      o.connect(f).connect(g).connect(gains.call); o.start(at); o.stop(at + len + 0.02)
+    }
+    const chords = [[57, 60, 64, 67], [53, 57, 60, 64], [48, 55, 60, 64], [55, 59, 62, 67]], step = 0.27
+    let n = 0, next = ctx.currentTime + 0.08
+    const tick = () => {
+      while (next < ctx.currentTime + 0.35) {
+        const c = chords[Math.floor(n / 8) % 4], k = n % 8
+        if (k === 0) note('music', 'triangle', c[0] - 12, next, 1.9, 0.5)
+        note('music', 'triangle', c[[0, 2, 1, 3, 2, 1, 3, 2][k]] + 12, next, 0.7, 0.26)
+        if ([1, 2, 6].includes(k) && n % 16 > 7) note('game', 'square', 76 + [0, 5, 12][n % 3], next, 0.14, 0.12)
+        if (n % 14 < 9 && Math.random() < 0.85) syllable(next, Math.floor(n / 14) % 2 ? 125 : 205)
+        n++; next += step
+      }
+    }
+    tick()
+    const timer = setInterval(tick, 100)
+    return {
+      level: (id, v) => gains[id].gain.setTargetAtTime(v, ctx.currentTime, 0.07),
+      stop() { clearInterval(timer); out.gain.setTargetAtTime(0, ctx.currentTime, 0.03); setTimeout(() => ctx.close(), 200) },
+    }
+  }
+
+  // The picture of music dipping during a call. The ducks sit on the 80% and 24% levels.
+  let bars = ''
+  for (let i = 0; i < 90; i++) {
+    const x = i * 16, low = i >= 30 && i < 60, wobble = 0.8 + 0.2 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.61)), h = 250 * wobble * (low ? 0.24 : 0.8)
+    bars += `<rect x="${x + 3}" y="${(300 - h).toFixed(1)}" width="10" height="${(h + 6).toFixed(1)}" rx="5"${low ? ' class="low"' : ''}/>`
+  }
+  $('bars').innerHTML = bars
+
+  // Two talking ducks: once when they come into view, and again on request.
+  const delay = $('delay'), talk = () => { delay.classList.remove('talking'); void delay.offsetWidth; delay.classList.add('talking') }
+  $('talk').addEventListener('click', talk)
+  if ('IntersectionObserver' in window) {
+    const seen = new IntersectionObserver(e => { if (e[0].isIntersecting) { talk(); seen.disconnect() } }, { threshold: 0.5 })
+    seen.observe(delay.querySelector('.talker'))
+  }
+
+  // Levels saved for each output.
+  const saved = [['Music', '#d8435b', 'music', 40, 90], ['Browser', '#2450ad', 'web', 55, 100], ['Game', '#7a4fc4', 'game', 25, 60]]
+  art.web = '<circle cx="9" cy="9" r="7"/><path d="M2 9h14M9 2c5 4 5 10 0 14M9 2c-5 4-5 10 0 14"/>'
+  $('remembered').innerHTML = saved.map(([name, color, icon]) => `<div class="row"><span class="now"></span><i style="background:${color}"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${art[icon]}</svg></i><p>${name}<b></b></p></div>`).join('')
+  const outputs = [...document.querySelectorAll('[data-out]')]
+  const choose = n => {
+    outputs.forEach((b, i) => b.setAttribute('aria-pressed', i === n))
+    ;[...$('remembered').children].forEach((r, i) => { const v = saved[i][3 + n] + '%'; r.querySelector('.now').style.width = v; r.querySelector('b').textContent = v })
+  }
+  outputs.forEach((b, i) => b.addEventListener('click', () => choose(i)))
+  choose(0)
+  draw()
+})()
