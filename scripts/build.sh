@@ -3,7 +3,7 @@
 # UNIVERSAL=1 builds for Apple silicon and Intel. To make the public download, use scripts/release.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION=$(sed -nE "s/^## ([0-9]+\.[0-9]+\.[0-9]+) - .*/\1/p" CHANGELOG.md | head -1)
+VERSION=$(sed -nE "s/^## ([0-9]+\.[0-9]+\.[0-9]+) - .*/\1/p" docs/CHANGELOG.md | head -1)
 if [ -n "${UNIVERSAL:-}" ]; then
   BIN=.build/universal; mkdir -p "$BIN"
   one() { swift build -c release --triple "$1-apple-macosx14.2" --scratch-path ".build/$1"; }

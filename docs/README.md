@@ -1,4 +1,4 @@
-<img src="assets/icon.svg" width="96" height="96" alt="">
+<img src="../assets/icon.svg" width="96" height="96" alt="">
 
 # Underduck
 
@@ -29,7 +29,7 @@ Rather not trust a download? Build it yourself with the steps below.
 
 ## Website and updates
 - `node site/build.mjs` builds the site into `site/dist` (open `site/dist/index.html`); `scripts/shots.sh` screenshots it
-- `CHANGELOG.md` is the record of every update. The site's updates page and the app's version number come from it.
+- `docs/CHANGELOG.md` is the record of every update. The site's updates page and the app's version number come from it.
 
 ## How it works
 - An app at 100% is left alone. Below that, a Core Audio process tap mutes it and we play it back quieter.
@@ -51,4 +51,4 @@ Rather not trust a download? Build it yourself with the steps below.
 - Safari and FaceTime are matched by a small table of helper process names.
 
 ## License
-[MIT](LICENSE). The website's font, Gabarito, is under the [SIL Open Font License](site/src/fonts/OFL.txt).
+[MIT](../LICENSE). The website's font, Gabarito, is under the [SIL Open Font License](../site/src/fonts/OFL.txt).
