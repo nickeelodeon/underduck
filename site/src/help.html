@@ -76,6 +76,7 @@
 </details>
 <details id="calls"><summary><span>My music didn’t get quieter during a call</span></summary>
   <p>Check that <b>Lower other apps during calls</b> is on in settings. Underduck looks for Zoom, Discord, Teams, Slack, FaceTime, WhatsApp, Telegram, Signal, Webex and Skype, and for calls in Chrome, Safari, Firefox, Arc, Dia, Edge and Brave. A browser has to be using your microphone and playing sound. We’ve only tested this with simulated calls so far, so please tell us if a real one doesn’t work.</p>
+  {{callApps}}
 </details>
 <details id="echo"><summary><span>People hear an app twice when I share or record my screen</span></summary>
   <p>Your Mac hands the recorder the app’s own sound and Underduck’s quieter copy. Until we fix this, share a single window instead of your whole screen, or set your apps to 100% while you share. During a call, click <b>Restore</b> too.</p>
@@ -107,7 +108,7 @@
   <p>About 53 thousandths of a second in our tests, on AirPods and on built-in speakers. At 100%, macOS plays the app directly, even when the meter is visible.</p>
 </details>
 <details id="keyboard"><summary><span>Can I use the keyboard?</span></summary>
-  <p>{{keyboard}}</p>
+  <p>{{keyboard}}{{scrolling}}</p>
 </details>
 <details id="saved-levels"><summary><span>Why does my Mac remember different levels?</span></summary>
   <p>Underduck saves levels for each output, so your headphones and speakers can differ.</p>

@@ -11,6 +11,14 @@ How to write an entry:
 
 ## Unreleased
 
+## 0.2.4 - 2026-12-31
+
+Change volume with a scroll, and choose which apps calls leave alone.
+
+### Added
+- Scroll over an app to change its volume, or over the duck in the menu bar to change your Mac’s volume.
+- Choose apps that stay at their normal volume during calls. Find them in Settings, under Lower other apps during calls.
+
 ## 0.2.3 - 2026-12-31
 
 Get future updates right from the menu bar.

@@ -26,6 +26,7 @@ import SwiftUI
                 row("com.spotify.client", "Spotify", 0.8, true, ducked: call),
                 row("us.zoom.xos", "zoom.us", 1, false, ducked: call),
             ], caller: call ? "Discord" : nil)
+            s.callChoices = s.rows.map { CallChoice(id: $0.id, name: $0.name, exempt: $0.id == "com.spotify.client") }
             s.callerID = call ? "com.hnc.Discord" : nil
             s.outputID = "a"
             s.outputs = [OutputDevice(id: "a", name: "AirPods Pro", symbol: "headphones"), OutputDevice(id: "b", name: "MacBook Pro Speakers", symbol: "laptopcomputer")]
@@ -47,6 +48,7 @@ import SwiftUI
             ("appearance", Model(preview: snap(call: false)), .appearance, false),
             ("listening", Model(preview: snap(call: false)), .mixer, false), ("outputs", Model(preview: snap(call: false, muted: true)), .mixer, true),
             ("call", Model(preview: snap(call: true)), .mixer, false), ("settings", Model(preview: snap(call: false)), .settings, false),
+            ("call-apps", Model(preview: snap(call: false)), .callApps, false),
             ("empty", Model(preview: { var s = snap(call: false); s.rows = []; return s }()), .mixer, false),
             ("denied", Model(preview: MixerSnapshot(), access: .denied), .mixer, false),
             ("no-output", Model(preview: MixerSnapshot(), access: .noOutput), .mixer, false),
@@ -61,7 +63,7 @@ import SwiftUI
             NSGraphicsContext.restoreGraphicsState()
             try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/\(name).png"))
         }
-        var spoken = ["KEYBOARD", keyboard(snap(call: false)), "\nCPU, with two apps playing", idle]
+        var spoken = ["KEYBOARD", keyboard(snap(call: false)), "\nSCROLLING", scrolling(snap(call: false, muted: true)), "\nCPU, with two apps playing", idle]
         for dark in [true, false] {
             for (name, m, page, open) in states {
                 let v = NSHostingView(rootView: Panel(model: m, page: page, outputsOpen: open).background(Color(nsColor: .windowBackgroundColor)))
@@ -124,6 +126,51 @@ import SwiftUI
         w.orderOut(nil)
         return out.joined(separator: "\n")
     }
+    /// Sends scroll events to a window of our own. The real pointer and the Mac's volume are left alone.
+    @MainActor static func scrolling(_ s: MixerSnapshot) -> String {
+        /// A made-up event can't carry its place in the window, so say it here.
+        final class Scroll: NSEvent {
+            var at = NSPoint.zero, lines = 0.0, target: NSWindow?
+            override var type: NSEvent.EventType { .scrollWheel }
+            override var window: NSWindow? { target }
+            override var windowNumber: Int { target?.windowNumber ?? 0 }
+            override var locationInWindow: NSPoint { at }
+            override var scrollingDeltaX: CGFloat { 0 }
+            override var scrollingDeltaY: CGFloat { lines }
+            override var hasPreciseScrollingDeltas: Bool { false }
+            override var isDirectionInvertedFromDevice: Bool { false }
+            override var momentumPhase: NSEvent.Phase { [] }
+        }
+        let m = Model(preview: s), v = NSHostingView(rootView: Panel(model: m))
+        /// Counts scrolls the rows let through. macOS itself can't handle made-up ones.
+        final class Sink: NSWindow {
+            var passed = 0
+            override func sendEvent(_ e: NSEvent) { if e is Scroll { passed += 1 } else { super.sendEvent(e) } }
+        }
+        let w = Sink(contentRect: NSRect(x: 100, y: 100, width: 320, height: v.fittingSize.height), styleMask: .borderless, backing: .buffered, defer: false)
+        w.contentView = v; w.alphaValue = 0; w.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        func catchers(_ v: NSView) -> [NSView] { (v is ScrollCatcher.Catcher ? [v] : []) + v.subviews.flatMap(catchers) }
+        let rows = catchers(v).sorted { $0.convert($0.bounds, to: nil).midY > $1.convert($1.bounds, to: nil).midY }
+        func now() -> String { m.snap.rows.map { "\($0.name) \(Int(($0.setting.volume * 100).rounded()))%\($0.setting.muted ? " muted" : "")" }.joined(separator: ", ") }
+        var out = ["  start (\(rows.count) rows): " + now()]
+        func scroll(_ name: String, _ point: NSPoint, _ lines: Double, times: Int = 1) {
+            for _ in 0..<times {
+                let e = Scroll(); e.at = point; e.lines = lines; e.target = w
+                NSApp.sendEvent(e)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            out.append("  \(name): " + now())
+        }
+        for (i, r) in rows.prefix(2).enumerated() {
+            let p = r.convert(NSPoint(x: r.bounds.midX, y: r.bounds.midY), to: nil)
+            scroll("row \(i + 1) down 3", p, -1, times: 3); scroll("row \(i + 1) up 1", p, 1)
+        }
+        scroll("outside the rows", NSPoint(x: 160, y: 2), 1, times: 3)
+        out.append("  let through: \(w.passed) of 3 outside, none from the rows")
+        w.orderOut(nil)
+        return out.joined(separator: "\n")
+    }
     /// What VoiceOver finds, in order. SwiftUI's elements only answer when asked by name.
     @MainActor static func describe(_ e: NSObject, _ depth: Int, _ out: inout [String]) {
         func ask(_ name: String) -> Any? { e.responds(to: NSSelectorFromString(name)) ? e.value(forKey: name) : nil }
@@ -181,6 +228,7 @@ import SwiftUI
         }
         mixer.onChange = { [weak self] s in MainActor.assumeIsolated { self?.snap = s } }
         checkPermission()
+        watchMenuBar()
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [mixer] _ in mixer.wake() }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [mixer] _ in mixer.shutDown() }
     }
@@ -199,6 +247,32 @@ import SwiftUI
         f(&snap.rows[i].setting)
         if !preview { mixer.set(row.id, snap.rows[i].setting) }
     }
+    func setExempt(_ id: String, _ on: Bool) {
+        guard let i = snap.callChoices.firstIndex(where: { $0.id == id }) else { return }
+        snap.callChoices[i].exempt = on
+        if !preview { mixer.setExempt(id, on) }
+    }
+    /// The Mac's volume, shown beside the duck for a moment after scrolling over it.
+    @Published var outputLevel: String?
+    private var hideLevel: Task<Void, Never>?, scrollMonitor: Any?
+    private func watchMenuBar() {
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
+            // The only window we have in the menu bar is the duck's own.
+            guard let w = e.window, w.level == .statusBar, w.className.contains("StatusBar") else { return e }
+            if let change = VolumeScroll.change(e), change != 0 { MainActor.assumeIsolated { self?.scrollOutput(change) } }
+            return nil
+        }
+    }
+    private func scrollOutput(_ change: Double) {
+        mixer.scrollOutput(change) { [weak self] level in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.outputLevel = level.map { "\(Int(($0 * 100).rounded()))%" } ?? "No volume control"
+                self.hideLevel?.cancel()
+                self.hideLevel = Task { try? await Task.sleep(for: .seconds(1.2)); if !Task.isCancelled { self.outputLevel = nil } }
+            }
+        }
+    }
     func setOutput(_ id: String) { mixer.setOutput(id) }
     func setRestored(_ on: Bool) { snap.restored = on; mixer.setRestored(on) }
     private func push() { if !preview { mixer.setDucking(enabled: duck, level: level) } }
@@ -207,7 +281,9 @@ import SwiftUI
 struct UnderduckApp: App {
     @StateObject private var model = Model()
     var body: some Scene {
-        MenuBarExtra { Panel(model: model) } label: { Image(nsImage: MenuIcon.duck).accessibilityLabel("Underduck") }
+        MenuBarExtra { Panel(model: model) } label: {
+            HStack { Image(nsImage: MenuIcon.duck).accessibilityLabel("Underduck"); if let level = model.outputLevel { Text(level).monospacedDigit() } }
+        }
             .menuBarExtraStyle(.window)
     }
 }

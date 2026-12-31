@@ -16,11 +16,17 @@ public struct OutputDevice: Identifiable, Equatable, Sendable {
     public var id: String, name: String, symbol: String
     public init(id: String, name: String, symbol: String) { self.id = id; self.name = name; self.symbol = symbol }
 }
+/// An app that can be left at its normal level during calls.
+public struct CallChoice: Identifiable, Equatable, Sendable {
+    public var id: String, name: String, exempt: Bool
+    public init(id: String, name: String, exempt: Bool) { self.id = id; self.name = name; self.exempt = exempt }
+}
 public struct MixerSnapshot: Equatable, Sendable {
     public var device = "", rows: [MixerRow] = [], caller: String?
     /// The app on the call, and whether the person asked for normal levels during it.
     public var callerID: String?, restored = false
     public var outputs: [OutputDevice] = [], outputID = ""
+    public var callChoices: [CallChoice] = []
     /// The output we were asked to switch to but couldn't.
     public var outputProblem: String?
     public init(device: String = "", rows: [MixerRow] = [], caller: String? = nil) { self.device = device; self.rows = rows; self.caller = caller }
@@ -79,7 +85,8 @@ public final class Mixer: @unchecked Sendable {
     private var pending = false, lastStallCheck: TimeInterval = 0
     private var device = AudioObjectID(0), deviceUID = "", deviceRate = 0.0
     private var calls = CallDetector(), caller: String?
-    private var book: SettingsBook, duckEnabled: Bool, duckLevel: Double
+    private var book: SettingsBook, duck: DuckPolicy, duckLevel: Double
+    private var outputScroll = VolumeScroll()
     private var last = MixerSnapshot()
     private let defaults: UserDefaults?, only: Set<String>?, filter = SelfFilter(own: Bundle.main.bundleIdentifier)
     public var onChange: ((MixerSnapshot) -> Void)?
@@ -88,7 +95,8 @@ public final class Mixer: @unchecked Sendable {
     public init(defaults: UserDefaults? = .standard, only: Set<String>? = nil) {
         self.defaults = defaults; self.only = only
         book = (defaults?.data(forKey: "book")).flatMap { try? JSONDecoder().decode(SettingsBook.self, from: $0) } ?? SettingsBook()
-        duckEnabled = defaults?.object(forKey: "duck") as? Bool ?? true
+        duck = DuckPolicy(enabled: defaults?.object(forKey: "duck") as? Bool ?? true,
+                          exempt: Set(defaults?.stringArray(forKey: "callExempt") ?? []))
         duckLevel = defaults?.object(forKey: "duckLevel") as? Double ?? 0.3
         if let k = defaults?.dictionary(forKey: "known") as? [String: [String]] {
             for (id, v) in k where !v.isEmpty { known[id] = (v[0], filter.others(Set(v.dropFirst()))) }
@@ -176,7 +184,24 @@ public final class Mixer: @unchecked Sendable {
         q.async { [self] in book[app, deviceUID] = s; errors[app] = nil; retries.forget(app); save(); apply() }
     }
     public func setDucking(enabled: Bool, level: Double) {
-        q.async { [self] in duckEnabled = enabled; duckLevel = level; save(); apply() }
+        q.async { [self] in duck.enabled = enabled; duckLevel = level; save(); apply() }
+    }
+    /// Leave an app at its normal level during calls, or let calls lower it again.
+    public func setExempt(_ app: String, _ on: Bool) {
+        q.async { [self] in if on { duck.exempt.insert(app) } else { duck.exempt.remove(app) }; save(); apply() }
+    }
+    /// Changes the Mac's own output volume. Reports the new level on the main queue, or nil if this output has none.
+    public func scrollOutput(_ change: Double, done: @escaping @Sendable (Double?) -> Void) {
+        q.async { [self] in
+            let d = HAL.defaultOutput()
+            var result = d == 0 ? nil : HAL.volume(d)
+            if let current = result, change > 0 || !HAL.isMuted(d) {
+                let next = outputScroll.apply(change, to: current, now: ProcessInfo.processInfo.systemUptime)
+                result = HAL.setVolume(d, next) ? next : nil
+                if change > 0, result != nil, HAL.isMuted(d) { HAL.unmute(d) }
+            } else if result != nil { result = 0 }
+            DispatchQueue.main.async { [result] in done(result) }
+        }
     }
     /// Bring other apps back up for the rest of this call, or lower them again.
     public func setRestored(_ on: Bool) { q.async { [self] in restored = on && caller != nil; apply() } }
@@ -208,7 +233,7 @@ public final class Mixer: @unchecked Sendable {
     private func save() {
         guard let defaults else { return }
         defaults.set(try? JSONEncoder().encode(book), forKey: "book")
-        defaults.set(duckEnabled, forKey: "duck"); defaults.set(duckLevel, forKey: "duckLevel")
+        defaults.set(duck.enabled, forKey: "duck"); defaults.set(duck.exempt.sorted(), forKey: "callExempt"); defaults.set(duckLevel, forKey: "duckLevel")
         defaults.set(known.mapValues { [$0.name] + $0.bundles.sorted() }, forKey: "known")
     }
 
@@ -322,7 +347,7 @@ public final class Mixer: @unchecked Sendable {
         syncMeters()
         publish()
     }
-    private func isDucked(_ id: String) -> Bool { duckEnabled && !restored && caller != nil && caller != id }
+    private func isDucked(_ id: String) -> Bool { duck.lowers(id, caller: caller, restored: restored) }
 
     private static func symbol(_ d: AudioObjectID) -> String {
         switch HAL.transport(d) {
@@ -342,6 +367,8 @@ public final class Mixer: @unchecked Sendable {
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         var s = MixerSnapshot(device: HAL.name(device), rows: rows, caller: caller.map { apps[$0]?.name ?? known[$0]?.name ?? $0 })
         s.callerID = caller; s.restored = restored; s.outputID = deviceUID; s.outputProblem = outputProblem
+        s.callChoices = ids.union(duck.exempt).map { CallChoice(id: $0, name: apps[$0]?.name ?? known[$0]?.name ?? $0, exempt: duck.exempt.contains($0)) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         s.outputs = HAL.outputs().compactMap { d in HAL.uid(d).map { OutputDevice(id: $0, name: HAL.name(d), symbol: Self.symbol(d)) } }
         guard s != last else { return }
         last = s

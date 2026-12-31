@@ -127,6 +127,29 @@ private func act(_ id: String, _ i: Bool, _ o: Bool) -> AppActivity { AppActivit
     #expect(abs(GainPolicy.heard(AppSetting(volume: 0.8), ducked: false, duckLevel: 0.3) - 0.8) < 0.001)
     #expect(GainPolicy.heard(AppSetting(volume: 0.8, muted: true), ducked: false, duckLevel: 0.3) == 0)
 }
+@Test func callsLeaveExemptAppsAlone() {
+    let p = DuckPolicy(exempt: ["music"])
+    #expect(!p.lowers("music", caller: zoom, restored: false))
+    #expect(p.lowers(chrome, caller: zoom, restored: false))
+    #expect(!p.lowers(zoom, caller: zoom, restored: false))
+    #expect(!p.lowers(chrome, caller: zoom, restored: true) && !p.lowers(chrome, caller: nil, restored: false))
+    #expect(!DuckPolicy(enabled: false).lowers(chrome, caller: zoom, restored: false))
+}
+@Test func scrollingUpOrRightIsLouderEitherWayRound() {
+    #expect(VolumeScroll.change(x: 0, y: 1, precise: false, natural: false) == 0.05)
+    #expect(VolumeScroll.change(x: 0, y: -1, precise: false, natural: true) == 0.05)
+    #expect(VolumeScroll.change(x: 10, y: 1, precise: true, natural: true) == 0.025)
+    #expect(VolumeScroll.change(x: -10, y: 1, precise: true, natural: false) == 0.025)
+    #expect(VolumeScroll.change(x: 0, y: 9999, precise: true, natural: false) == 0.1)
+    #expect(VolumeScroll.change(x: 0, y: 0, precise: true, natural: true) == 0 && VolumeScroll.change(x: 0, y: .nan, precise: true, natural: true) == 0)
+}
+@Test func slowScrollingAddsUpEvenWhenLevelsArriveLate() {
+    var s = VolumeScroll(), level = 1.0
+    for i in 0..<40 { level = s.apply(-0.0025, to: 1, now: Double(i) * 0.01) }   // the engine still says 100%
+    #expect(abs(level - 0.9) < 0.0001)
+    #expect(s.apply(0.05, to: 0.5, now: 5) == 0.55)          // a new scroll starts from the current level
+    #expect(s.apply(3, to: 0.5, now: 5.1) == 1 && s.apply(-3, to: 0.5, now: 5.2) == 0)
+}
 @Test func gainPolicy() {
     #expect(!GainPolicy.needsTap(GainPolicy.gain(AppSetting(), ducked: false, duckLevel: 0.3)))
     #expect(GainPolicy.gain(AppSetting(volume: 0.5), ducked: false, duckLevel: 0.3) == 0.25)

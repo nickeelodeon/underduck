@@ -5,7 +5,7 @@ import ServiceManagement
 import SwiftUI
 
 struct Panel: View {
-    enum Page { case mixer, settings, appearance }
+    enum Page { case mixer, settings, appearance, callApps }
     @ObservedObject var model: Model
     @State var page = Page.mixer
     @State var outputsOpen = false
@@ -26,8 +26,9 @@ struct Panel: View {
             switch (model.access, page) {
             case (nil, _): HStack { ProgressView().controlSize(.small); Text("Checking audio access…") }.padding(6)
             case (.ok?, .mixer): mixer
-            case (.ok?, .settings): SettingsPage(model: model, appearance: { page = .appearance }) { page = .mixer }
+            case (.ok?, .settings): SettingsPage(model: model, appearance: { page = .appearance }, callApps: { page = .callApps }) { page = .mixer }
             case (.ok?, .appearance): AppearancePage(look: $model.appearance) { page = .settings }
+            case (.ok?, .callApps): CallAppsPage(model: model) { page = .settings }
             case (let problem?, _): Problem(model: model, access: problem)
             }
         }
@@ -126,11 +127,12 @@ private struct Warning: View {
     }
 }
 
-/// Drag anywhere to set a value. With the keyboard: arrows for 5%, Home and End for 0 and 100%, Space or M to mute.
+/// Drag anywhere or scroll to set a value. With the keyboard: arrows for 5%, Home and End for 0 and 100%, Space or M to mute.
 struct DragToSet: ViewModifier {
     @Environment(\.mixerAppearance) private var look
     let label: String, spoken: String, value: Double, set: (Double) -> Void
-    var mute: (() -> Void)?
+    var muted = false, mute: (() -> Void)?
+    @State private var scroll = VolumeScroll()
     @FocusState private var focused: Bool
     func body(content: Content) -> some View {
         GeometryReader { g in
@@ -141,6 +143,10 @@ struct DragToSet: ViewModifier {
                 })
         }
         .frame(height: look.height)
+        .background(ScrollCatcher { change in
+            if muted && change < 0 { return }   // turning a muted app down shouldn't bring it back
+            set(scroll.apply(change, to: value, now: ProcessInfo.processInfo.systemUptime))
+        })
         .focusable(interactions: .edit).focused($focused).focusEffectDisabled()
         .overlay { if focused { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2) } }
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end], phases: [.down, .repeat]) { k in
@@ -191,7 +197,7 @@ struct AppRow: View {
                     .padding(.leading, 50).padding(.trailing, 13)
                 }
                 .modifier(DragToSet(label: "\(row.name) volume", spoken: spoken(lowered, now), value: row.setting.volume,
-                                    set: { v in model.set(row) { $0.volume = v; $0.muted = false } }, mute: { model.set(row) { $0.muted.toggle() } }))
+                                    set: { v in model.set(row) { $0.volume = v; $0.muted = false } }, muted: row.setting.muted, mute: { model.set(row) { $0.muted.toggle() } }))
                 Button { model.set(row) { $0.muted.toggle() } } label: { icon }
                     .buttonStyle(.plain).padding(.leading, 7)
                     .help(row.setting.muted ? "Unmute" : "Mute")
@@ -350,8 +356,9 @@ private struct CallBanner: View {
 
 private struct SettingsPage: View {
     @ObservedObject var model: Model
-    let appearance: () -> Void
+    let appearance: () -> Void, callApps: () -> Void
     let back: () -> Void
+    private var exempt: Int { model.snap.callChoices.filter(\.exempt).count }
     @State private var atLogin = SMAppService.mainApp.status == .enabled
     @State private var loginProblem = false
 
@@ -382,6 +389,15 @@ private struct SettingsPage: View {
                     .font(.system(size: 14, weight: .medium)).padding(.horizontal, 13)
             }
             .modifier(DragToSet(label: "Volume of other apps during calls", spoken: percent(model.level), value: model.level) { model.level = $0 })
+            Button(action: callApps) {
+                HStack {
+                    Text("Apps that stay at normal volume")
+                    Spacer()
+                    Text(exempt == 0 ? "None" : "\(exempt)").monospacedDigit().opacity(0.8)
+                    Image(systemName: "chevron.right")
+                }.font(.system(size: 14, weight: .medium)).padding(.horizontal, 13).frame(height: 46).contentShape(.rect)
+                    .background(.primary.opacity(0.09), in: .rect(cornerRadius: 14, style: .continuous))
+            }.buttonStyle(.plain)
         }
         option("Open at login", Binding(get: { atLogin }, set: { on in
             do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; loginProblem = false } catch { loginProblem = true }
@@ -400,6 +416,38 @@ private struct SettingsPage: View {
             .accessibilityElement(children: .combine)
             .padding(.horizontal, 13).frame(height: 46)
             .background(.primary.opacity(0.09), in: .rect(cornerRadius: 14, style: .continuous))
+    }
+}
+
+/// Which apps a call leaves alone.
+private struct CallAppsPage: View {
+    @ObservedObject var model: Model
+    let back: () -> Void
+    @Environment(\.mixerAppearance) private var look
+    var body: some View {
+        Button(action: back) {
+            HStack(spacing: 9) {
+                Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
+                Text("During calls").font(.system(size: 15, weight: .semibold))
+                Spacer()
+            }
+            .padding(.horizontal, 4).padding(.vertical, 5).contentShape(.rect)
+        }
+        .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Back to Settings")
+        Text(model.snap.callChoices.isEmpty ? "Play something and its app will appear here." : "Turn on the apps that should stay at their normal volume.")
+            .foregroundStyle(Color.primary.opacity(look.highContrast ? 1 : 0.8)).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
+        let list = VStack(spacing: 6) {
+            ForEach(model.snap.callChoices) { app in
+                Toggle(isOn: Binding(get: { app.exempt }, set: { model.setExempt(app.id, $0) })) {
+                    Text(app.name).lineLimit(1).font(.system(size: 14, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch).tint(.green)
+                .accessibilityElement(children: .combine)
+                .padding(.horizontal, 13).frame(height: 42)
+                .background(.primary.opacity(0.09), in: .rect(cornerRadius: 14, style: .continuous))
+            }
+        }
+        if model.snap.callChoices.count > 9 { ScrollView { list }.frame(height: 430) } else { list }
     }
 }
 

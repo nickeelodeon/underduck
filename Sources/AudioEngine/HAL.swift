@@ -1,3 +1,4 @@
+import AudioToolbox
 import CoreAudio
 import Foundation
 
@@ -59,6 +60,20 @@ public enum HAL {
     public static func isMuted(_ d: AudioObjectID) -> Bool {
         var a = address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput), v: UInt32 = 0, size: UInt32 = 4
         return AudioObjectGetPropertyData(d, &a, 0, nil, &size, &v) == noErr && v == 1
+    }
+    /// The volume the Mac's own volume keys change. Nil when the output has none, like many displays.
+    public static func volume(_ d: AudioObjectID) -> Double? {
+        var a = address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput), v: Float32 = 0, size: UInt32 = 4
+        return AudioObjectGetPropertyData(d, &a, 0, nil, &size, &v) == noErr ? Double(v) : nil
+    }
+    static func setVolume(_ d: AudioObjectID, _ volume: Double) -> Bool {
+        var a = address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput), v = Float32(volume), can: DarwinBoolean = false
+        guard AudioObjectIsPropertySettable(d, &a, &can) == noErr, can.boolValue else { return false }
+        return AudioObjectSetPropertyData(d, &a, 0, nil, 4, &v) == noErr
+    }
+    static func unmute(_ d: AudioObjectID) {
+        var a = address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput), v: UInt32 = 0
+        AudioObjectSetPropertyData(d, &a, 0, nil, 4, &v)
     }
     @discardableResult public static func setDefaultOutput(_ d: AudioObjectID) -> Bool {
         var a = address(kAudioHardwarePropertyDefaultOutputDevice), v = d

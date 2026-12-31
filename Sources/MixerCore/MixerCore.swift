@@ -121,6 +121,41 @@ public enum GainPolicy {
     public static func needsTap(_ gain: Float) -> Bool { gain < 0.9999 }
 }
 
+/// Which apps get quieter during a call.
+public struct DuckPolicy: Equatable, Sendable {
+    public var enabled: Bool
+    /// Apps the person wants left at their normal level.
+    public var exempt: Set<String>
+    public init(enabled: Bool = true, exempt: Set<String> = []) { self.enabled = enabled; self.exempt = exempt }
+    public func lowers(_ app: String, caller: String?, restored: Bool) -> Bool {
+        enabled && !restored && caller != nil && caller != app && !exempt.contains(app)
+    }
+}
+
+/// Turns scrolling into volume changes.
+public struct VolumeScroll: Sendable {
+    /// Within one scroll we count from our own running value: tiny steps would otherwise be lost to rounding,
+    /// or to a slightly old level arriving from the audio engine.
+    public static let pause = 0.4
+    private var running = 0.0, last = -Double.infinity
+    public init() {}
+
+    /// Fingers or wheel moving up or right mean louder, whichever way the Mac's scroll direction is set.
+    public static func change(x: Double, y: Double, precise: Bool, natural: Bool) -> Double {
+        let up = natural ? -y : y, right = natural ? x : -x
+        let d = abs(y) >= abs(x) ? up : right
+        guard d.isFinite, d != 0 else { return 0 }
+        return precise ? min(max(d * 0.0025, -0.1), 0.1) : d > 0 ? 0.05 : -0.05
+    }
+    public mutating func apply(_ change: Double, to current: Double, now: TimeInterval) -> Double {
+        if now - last > Self.pause { running = current }
+        last = now
+        running = min(max(running + change, 0), 1)
+        // Whole percents, so 100% really is 100% and the app plays untouched.
+        return (running * 100).rounded() / 100
+    }
+}
+
 /// Peak meter, -60 dBFS to full scale. Rise immediately and fall by 3 dB per 50 ms tick.
 public enum MeterScale {
     public static func level(_ peak: Float, previous: Double) -> Double {

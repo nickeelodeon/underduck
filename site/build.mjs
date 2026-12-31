@@ -73,6 +73,11 @@ const vars = {
   keyboard: released('Control the panel from the keyboard')
     ? 'Yes. With the panel open, press Tab to move between apps. The arrow keys change the level, Home and End jump to 0% and 100%, and Space or M mutes.'
     : 'Partly. With the panel open, press Tab to move between apps and use the left and right arrow keys to change the level.',
+  scrolling: released('Scroll over an app')
+    ? ' You can also scroll over an app to change its volume, or over the duck in the menu bar to change your Mac’s volume.' : '',
+  callApps: released('Choose apps that stay at their normal volume')
+    ? '<p>If just one app stays loud, open Settings and check <b>Apps that stay at normal volume</b>. Apps turned on there aren’t lowered.</p>' : '',
+  callAppsSaved: released('Choose apps that stay at their normal volume') ? ', and which apps stay at their normal volume' : '',
   lateNote: released('back in step with video in about a second')
     ? 'Underduck then catches up in about a second.' : 'Underduck then plays slightly fast until it catches up, which can take around 20 seconds.',
   duck: read(join(src, 'duck.svg'), 'utf8').trim(),
