@@ -34,7 +34,17 @@ import SwiftUI
         let idle = idleCost(snap(call: false))   // first, before the other test windows add work
         // SwiftUI only describes itself to VoiceOver when an assistive app is present, so say one is.
         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+        let minimal = Model(preview: snap(call: false))
+        minimal.appearance = MixerAppearance(theme: .dark, surface: .solid, meters: .hidden)
+        let accessible = Model(preview: snap(call: false))
+        accessible.appearance = MixerAppearance(surface: .solid, highContrast: true, slider: .traditional, meters: .mono, size: .large)
+        let compact = Model(preview: snap(call: true))
+        compact.appearance = MixerAppearance(surface: .glass, accent: .custom, slider: .traditional, meters: .colorful, size: .compact)
         let states: [(String, Model, Panel.Page, Bool)] = [
+            ("minimal", minimal, .mixer, false),
+            ("accessible", accessible, .mixer, false), ("compact", compact, .mixer, false),
+            ("custom", compact, .appearance, false),
+            ("appearance", Model(preview: snap(call: false)), .appearance, false),
             ("listening", Model(preview: snap(call: false)), .mixer, false), ("outputs", Model(preview: snap(call: false, muted: true)), .mixer, true),
             ("call", Model(preview: snap(call: true)), .mixer, false), ("settings", Model(preview: snap(call: false)), .settings, false),
             ("empty", Model(preview: { var s = snap(call: false); s.rows = []; return s }()), .mixer, false),
@@ -135,6 +145,13 @@ import SwiftUI
     @Published var duck = UserDefaults.standard.object(forKey: "duck") as? Bool ?? true { didSet { push() } }
     @Published var level = UserDefaults.standard.object(forKey: "duckLevel") as? Double ?? 0.3 { didSet { push() } }
     private let mixer = Mixer(), preview: Bool
+    @Published var appearance = MixerAppearance() {
+        didSet {
+            if !preview, let data = try? JSONEncoder().encode(appearance) {
+                UserDefaults.standard.set(data, forKey: MixerAppearance.key)
+            }
+        }
+    }
     let meters = MeterLevels()
     private var metering = false
     func setMetering(_ enabled: Bool) {
@@ -152,6 +169,7 @@ import SwiftUI
     }
     init() {
         preview = false
+        appearance = MixerAppearance.load()
         mixer.onLevels = { [weak self] values in
             MainActor.assumeIsolated {
                 guard let self, self.metering else { return }

@@ -8,13 +8,13 @@ Like the Windows volume mixer, but for your Mac. Give every app its own volume f
 
 <img src="../assets/underduck-on-mac.png" width="720" alt="Underduck's panel, with a volume level and live meter for Google Chrome at 60% and Spotify at 80%">
 
-*Shown with sample apps and levels.*
+*Shown with sample apps and levels in the previous beta. The default is now an activity dot.*
 
 ## What it does
 - **A volume for every app.** Drag along an app's row to turn it down, or click its icon to mute it.
 - **Quieter music during calls.** Other apps drop when a call starts and return to your level when it ends. You choose how far they drop, and Restore brings them back early.
 - **Levels that follow your headphones.** Underduck remembers each app's level separately for each output, such as AirPods and speakers.
-- **Live meters.** See how loud each playing app is.
+- **Customizable mixer.** In Settings → Appearance, choose a theme, contrast, size and slider style. Keep the activity dot, switch to live meters or hide both.
 - **Keyboard and VoiceOver.** Arrow keys change the level, Home and End jump to 0% and 100%, and Space or M mutes.
 
 It only turns apps down. It can't make them louder than 100%, change bass and treble, or send apps to different speakers.

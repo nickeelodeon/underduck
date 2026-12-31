@@ -5,13 +5,20 @@ import ServiceManagement
 import SwiftUI
 
 struct Panel: View {
-    enum Page { case mixer, settings }
+    enum Page { case mixer, settings, appearance }
     @ObservedObject var model: Model
     @State var page = Page.mixer
     @State var outputsOpen = false
     @State private var visible = false
+    @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    private var look: MixerAppearance {
+        var result = model.appearance
+        if contrast == .increased { result.highContrast = true }
+        return result
+    }
     private var needsMeters: Bool {
-        visible && page == .mixer && model.access == .ok && model.snap.rows.contains { $0.playing && !$0.setting.muted }
+        visible && look.meters != .hidden && page == .mixer && model.access == .ok && model.snap.rows.contains { $0.playing && !$0.setting.muted }
     }
 
     var body: some View {
@@ -19,12 +26,16 @@ struct Panel: View {
             switch (model.access, page) {
             case (nil, _): HStack { ProgressView().controlSize(.small); Text("Checking audio access…") }.padding(6)
             case (.ok?, .mixer): mixer
-            case (.ok?, .settings): SettingsPage(model: model) { page = .mixer }
+            case (.ok?, .settings): SettingsPage(model: model, appearance: { page = .appearance }) { page = .mixer }
+            case (.ok?, .appearance): AppearancePage(look: $model.appearance) { page = .settings }
             case (let problem?, _): Problem(model: model, access: problem)
             }
         }
-        .font(.system(size: 13))
-        .padding(12).frame(width: 320)
+        .font(.system(size: look.font - 1))
+        .padding(12).frame(width: look.width)
+        .background(MixerBackdrop())
+        .environment(\.mixerAppearance, look)
+        .environment(\.colorScheme, look.theme == .system ? systemScheme : look.theme == .dark ? .dark : .light)
         .background(Visibility(visible: $visible))
         .onChange(of: needsMeters) { _, enabled in model.setMetering(enabled) }
         .onDisappear { model.setMetering(false) }
@@ -46,11 +57,11 @@ struct Panel: View {
         if let c = s.caller { CallBanner(app: c, model: model) }
         if playing.isEmpty {
             Text(quiet.isEmpty ? "Play something and its app will appear here." : "Nothing is playing")
-                .foregroundStyle(.secondary).padding(.horizontal, 4).padding(.vertical, 6)
+                .foregroundStyle(Color.primary.opacity(look.highContrast ? 1 : 0.8)).padding(.horizontal, 4).padding(.vertical, 6)
         }
         ForEach(playing) { AppRow(row: $0, model: model) }
         if !quiet.isEmpty {
-            Text("Not playing").fontWeight(.medium).foregroundStyle(.secondary).padding(.horizontal, 4).padding(.top, 4)
+            Text("Not playing").fontWeight(.medium).foregroundStyle(Color.primary.opacity(look.highContrast ? 1 : 0.8)).padding(.horizontal, 4).padding(.top, 4)
                 .accessibilityAddTraits(.isHeader)
             ForEach(quiet) { AppRow(row: $0, model: model) }
         }
@@ -59,32 +70,49 @@ struct Panel: View {
             Spacer()
             Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
         }
-        .buttonStyle(.plain).foregroundStyle(.secondary).padding(.horizontal, 4).padding(.top, 4)
+        .buttonStyle(.plain).foregroundStyle(Color.primary.opacity(look.highContrast ? 1 : 0.8)).padding(.horizontal, 4).padding(.top, 4)
     }
 }
 
 /// The rounded bar every row is drawn on. `set` is the chosen level; `now` is what is heard at the moment.
-private struct Bar: View {
+struct Bar: View {
     var now: Double, set: Double?
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.mixerAppearance) private var look
     var body: some View {
+        let ink = Color.primary
+        let traditional = look.slider == .traditional
+        let base = scheme == .dark ? Color(white: 0.17) : Color.white
         GeometryReader { g in
+            let width = g.size.width
             ZStack(alignment: .leading) {
-                Rectangle().fill(.primary.opacity(0.09))
-                if let set {
-                    Rectangle().fill(scheme == .dark ? .white.opacity(0.07) : .white.opacity(0.35)).frame(width: g.size.width * set)
+                base.opacity(look.highContrast ? 1 : 0.91)
+                if !traditional {
+                    if let set { look.tint.opacity(0.1).frame(width: width * set) }
+                    look.tint.opacity(look.highContrast ? 0.38 : 0.28).frame(width: width * now)
                 }
-                Rectangle().fill(scheme == .dark ? .white.opacity(0.24) : .white.opacity(0.95)).frame(width: g.size.width * now)
-                if let set {
-                    UnevenRoundedRectangle(topLeadingRadius: 1.5, topTrailingRadius: 1.5).fill(.primary.opacity(0.55))
-                        .frame(width: 3, height: 9)
-                        .offset(x: min(max(g.size.width * set - 3, 14), g.size.width - 17))
-                        .frame(maxHeight: .infinity, alignment: .bottom)
+                // Keep a distinct edge below the label, even with a very pale accent.
+                let inset: CGFloat = traditional ? 14 : 0
+                let track = width - 2 * inset
+                ZStack(alignment: .leading) {
+                    Capsule().fill(ink.opacity(traditional ? 0.35 : 0.08)).frame(height: traditional ? 4 : 3)
+                    Capsule().fill(look.tint).frame(width: track * now, height: traditional ? 4 : 3)
+                    if let set {
+                        Capsule().fill(ink).frame(width: 3, height: 8).offset(x: min(max((track - 3) * set, 11), track - 14))
+                    }
+                    if traditional {
+                        Circle().fill(base).overlay(Circle().strokeBorder(ink, lineWidth: 1.5))
+                            .frame(width: 11, height: 11).offset(x: track * now - 5.5)
+                    }
                 }
+                .frame(width: track, height: traditional ? 4 : 3)
+                .padding(.horizontal, inset).padding(.bottom, traditional ? 8 : 0)
+                .frame(maxHeight: .infinity, alignment: .bottom)
             }
         }
-        .clipShape(.rect(cornerRadius: 14, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.1), lineWidth: 0.5) }
+        .clipShape(.rect(cornerRadius: 12, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(ink.opacity(look.highContrast ? 0.82 : 0.32), lineWidth: look.highContrast ? 1.5 : 0.8) }
     }
 }
 
@@ -99,16 +127,20 @@ private struct Warning: View {
 }
 
 /// Drag anywhere to set a value. With the keyboard: arrows for 5%, Home and End for 0 and 100%, Space or M to mute.
-private struct DragToSet: ViewModifier {
+struct DragToSet: ViewModifier {
+    @Environment(\.mixerAppearance) private var look
     let label: String, spoken: String, value: Double, set: (Double) -> Void
     var mute: (() -> Void)?
     @FocusState private var focused: Bool
     func body(content: Content) -> some View {
         GeometryReader { g in
             content.contentShape(.rect)
-                .gesture(DragGesture(minimumDistance: 0).onChanged { set(min(max($0.location.x / g.size.width, 0), 1)) })
+                .gesture(DragGesture(minimumDistance: 0).onChanged {
+                    let inset: CGFloat = look.slider == .traditional ? 14 : 0
+                    set(min(max(($0.location.x - inset) / max(1, g.size.width - 2 * inset), 0), 1))
+                })
         }
-        .frame(height: 46)
+        .frame(height: look.height)
         .focusable(interactions: .edit).focused($focused).focusEffectDisabled()
         .overlay { if focused { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2) } }
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end], phases: [.down, .repeat]) { k in
@@ -132,6 +164,7 @@ private struct DragToSet: ViewModifier {
 private func percent(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
 
 struct AppRow: View {
+    @Environment(\.mixerAppearance) private var look
     let row: MixerRow
     @ObservedObject var model: Model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -146,14 +179,15 @@ struct AppRow: View {
                     HStack(spacing: 8) {
                         Text(row.name).lineLimit(1)
                         Spacer(minLength: 0)
-                        if row.playing && !row.setting.muted && row.error == nil {
+                        if look.meters != .hidden && row.playing && !row.setting.muted && row.error == nil {
                             LiveMeter(id: row.id, meters: model.meters)
                         }
                         Text(row.setting.muted ? "Muted" : percent(now))
-                            .font(.system(size: 13, weight: .medium)).monospacedDigit()
+                            .font(.system(size: look.font - 1, weight: .semibold)).monospacedDigit()
                             .frame(minWidth: 39, alignment: .trailing)
                     }
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: look.font, weight: .medium))
+                    .padding(.bottom, look.slider == .traditional ? 11 : 0)
                     .padding(.leading, 50).padding(.trailing, 13)
                 }
                 .modifier(DragToSet(label: "\(row.name) volume", spoken: spoken(lowered, now), value: row.setting.volume,
@@ -181,7 +215,8 @@ struct AppRow: View {
                 Image(systemName: "app.fill").resizable().foregroundStyle(.secondary)
             }
         }
-        .frame(width: 34, height: 34)
+        .frame(width: min(34, look.height - (look.slider == .traditional ? 19 : 12)), height: min(34, look.height - (look.slider == .traditional ? 19 : 12)))
+        .padding(.bottom, look.slider == .traditional ? 11 : 0)
         .grayscale(row.setting.muted ? 1 : 0).opacity(row.setting.muted ? 0.4 : 1)
         .overlay { if row.setting.muted { Image(systemName: "speaker.slash.fill").font(.system(size: 14, weight: .semibold)) } }
         .contentShape(.rect)
@@ -217,19 +252,38 @@ private struct LiveMeter: View {
 
     var body: some View {
         if let level = meters.values[id] {
-            Canvas { context, _ in
-                for i in 0..<12 {
-                    let lit = Double(i) < level * 12
-                    let color: Color = i == 11 ? .red : i >= 9 ? .orange : .green
-                    let rect = CGRect(x: i * 4, y: 0, width: 3, height: 11)
-                    context.fill(Path(roundedRect: rect, cornerRadius: 1.5),
-                                 with: .color(lit ? color : .primary.opacity(0.16)))
+            MeterStrip(level: level)
+        }
+    }
+}
+
+struct MeterStrip: View {
+    @Environment(\.mixerAppearance) private var look
+    @Environment(\.colorScheme) private var scheme
+    let level: Double
+    var body: some View {
+        Group {
+            if look.meters == .dot {
+                Circle().fill(level > 0 ? Color.primary : .clear)
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.65)))
+                    .frame(width: 8, height: 8)
+            } else {
+                HStack(spacing: 1) {
+                    ForEach(0..<12, id: \.self) { i in
+                        let lit = Double(i) < level * 12
+                        let active = look.meters == .colorful && !look.highContrast ? color(i) : Color.primary
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(lit ? active : Color.primary.opacity(look.highContrast ? 0.42 : 0.29))
+                            .frame(width: 3, height: 11)
+                    }
                 }
             }
-            .frame(width: 47, height: 11)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+    private func color(_ i: Int) -> Color {
+        if scheme == .dark { return i == 11 ? .red : i >= 9 ? .orange : .green }
+        return i == 11 ? Color(red: 0.78, green: 0.08, blue: 0.1)
+            : i >= 9 ? Color(red: 0.66, green: 0.32, blue: 0) : Color(red: 0, green: 0.42, blue: 0.24)
     }
 }
 
@@ -296,6 +350,7 @@ private struct CallBanner: View {
 
 private struct SettingsPage: View {
     @ObservedObject var model: Model
+    let appearance: () -> Void
     let back: () -> Void
     @State private var atLogin = SMAppService.mainApp.status == .enabled
     @State private var loginProblem = false
@@ -310,11 +365,20 @@ private struct SettingsPage: View {
             .padding(.horizontal, 4).padding(.vertical, 5).contentShape(.rect)
         }
         .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Back")
+        Button(action: appearance) {
+            HStack {
+                Label("Appearance", systemImage: "paintpalette")
+                Spacer()
+                Image(systemName: "chevron.right")
+            }.padding(.horizontal, 13).frame(height: 42)
+                .background(.primary.opacity(0.09), in: .rect(cornerRadius: 14))
+        }.buttonStyle(.plain)
         option("Lower other apps during calls", $model.duck)
         if model.duck {
             ZStack {
                 Bar(now: model.level, set: nil)
                 HStack { Text("Lower them to"); Spacer(); Text(percent(model.level)).monospacedDigit() }
+                    .padding(.bottom, model.appearance.slider == .traditional ? 11 : 0)
                     .font(.system(size: 14, weight: .medium)).padding(.horizontal, 13)
             }
             .modifier(DragToSet(label: "Volume of other apps during calls", spoken: percent(model.level), value: model.level) { model.level = $0 })

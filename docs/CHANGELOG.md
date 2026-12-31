@@ -11,6 +11,16 @@ How to write an entry:
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-31
+
+### Added
+- In Settings → Appearance, preview themes, backgrounds, accent colors, slider styles and panel sizes. Reset restores the default look without changing your audio settings.
+- Choose a simple activity dot, colorful or monochrome meters, or just the volume percentage.
+
+### Changed
+- Help explains the activity dot and how to adjust contrast. The Privacy page describes where appearance preferences are saved.
+- Blue volume fills, clearer borders and darker labels make the mixer easier to read against a bright desktop. High contrast and the Mac’s Reduce Transparency setting give the panel a solid background.
+
 ## 0.2.1 - 2026-12-31
 
 ### Added
