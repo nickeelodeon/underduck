@@ -5,15 +5,15 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Underduck</title>
         <sparkle:bundleIdentifier>app.underduck.Underduck</sparkle:bundleIdentifier>
         <item>
-            <title>0.2.4</title>
-            <pubDate>Thu, 31 Dec 2026 22:28:00 +0800</pubDate>
-            <sparkle:version>0.2.4</sparkle:version>
-            <sparkle:shortVersionString>0.2.4</sparkle:shortVersionString>
+            <title>0.2.5</title>
+            <pubDate>Thu, 31 Dec 2026 23:04:39 +0800</pubDate>
+            <sparkle:version>0.2.5</sparkle:version>
+            <sparkle:shortVersionString>0.2.5</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/nickeelodeon/underduck/releases/download/v0.2.4/Underduck-0.2.4.zip" length="1974210" type="application/octet-stream" sparkle:edSignature="8ELyYqV1lmz4QRly8355XfGvNIj4hmg5i7YjuIzxbKnpZowAy1Qa+kqPyE/UeISGU/78J8Ui65vRTZYUGPnYDg=="></enclosure>
+            <enclosure url="https://github.com/nickeelodeon/underduck/releases/download/v0.2.5/Underduck-0.2.5.zip" length="1984404" type="application/octet-stream" sparkle:edSignature="cIOkU9pFKVnx+F6LhlD/YETPe2seIeSVolkBzhtlK3S+49P52pX4RiNaUHTyu34PRrkswEVPxHrQ6rluCCX+Dg=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 0HH763MF9Hrwc5uk1uAu7nkGkhHzMknj7fSho1bjMt0TdQu+ZYMCUqFR3iknfxFpb5TB0d2qac0+1JnUdXHzDg==
+edSignature: Vz/GagNJipg6R2fJdir7jqwJ+DcWh2Rlm/XGKKDIwRixTPoPXli+fQ6/R0S8oajkLz1jNXT+ATZbhel5ZQzkAw==
 length: 1137
 -->

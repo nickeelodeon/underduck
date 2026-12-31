@@ -1,6 +1,6 @@
 {
   "url": "https://underduck.vercel.app",
-  "download": "https://github.com/nickeelodeon/underduck/releases/download/v0.2.4/Underduck-0.2.4.zip",
+  "download": "https://github.com/nickeelodeon/underduck/releases/download/v0.2.5/Underduck-0.2.5.zip",
   "source": "https://github.com/nickeelodeon/underduck",
   "requires": "macOS 14.2 or later"
 }
