@@ -31,11 +31,17 @@ import SwiftUI
             s.outputs = [OutputDevice(id: "a", name: "AirPods Pro", symbol: "headphones"), OutputDevice(id: "b", name: "MacBook Pro Speakers", symbol: "laptopcomputer")]
             return s
         }
+        let idle = idleCost(snap(call: false))   // first, before the other test windows add work
+        // SwiftUI only describes itself to VoiceOver when an assistive app is present, so say one is.
+        NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
         let states: [(String, Model, Panel.Page, Bool)] = [
             ("listening", Model(preview: snap(call: false)), .mixer, false), ("outputs", Model(preview: snap(call: false, muted: true)), .mixer, true),
             ("call", Model(preview: snap(call: true)), .mixer, false), ("settings", Model(preview: snap(call: false)), .settings, false),
             ("empty", Model(preview: { var s = snap(call: false); s.rows = []; return s }()), .mixer, false),
-            ("denied", Model(preview: MixerSnapshot(), allowed: false), .mixer, false),
+            ("denied", Model(preview: MixerSnapshot(), access: .denied), .mixer, false),
+            ("no-output", Model(preview: MixerSnapshot(), access: .noOutput), .mixer, false),
+            ("broken", Model(preview: MixerSnapshot(), access: .broken), .mixer, false),
+            ("errors", Model(preview: { var s = snap(call: false); s.rows[1].error = "x"; s.outputProblem = "MacBook Pro Speakers"; return s }()), .mixer, false),
         ]
         for (name, scale) in [("menu-1x", 1), ("menu-8x", 8)] {
             let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 18 * scale, pixelsHigh: 18 * scale, bitsPerSample: 8, samplesPerPixel: 4,
@@ -45,6 +51,7 @@ import SwiftUI
             NSGraphicsContext.restoreGraphicsState()
             try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/\(name).png"))
         }
+        var spoken = ["KEYBOARD", keyboard(snap(call: false)), "\nCPU, with two apps playing", idle]
         for dark in [true, false] {
             for (name, m, page, open) in states {
                 let v = NSHostingView(rootView: Panel(model: m, page: page, outputsOpen: open).background(Color(nsColor: .windowBackgroundColor)))
@@ -54,43 +61,126 @@ import SwiftUI
                 w.contentView = v
                 v.layoutSubtreeIfNeeded()
                 RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+                if dark { spoken.append("\n\(name)"); describe(v, 1, &spoken) }
                 guard let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
                 v.cacheDisplay(in: v.bounds, to: r)
                 try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/\(name)-\(dark ? "dark" : "light").png"))
             }
         }
+        try? spoken.joined(separator: "\n").write(toFile: "\(folder)/voiceover.txt", atomically: true, encoding: .utf8)
     }
+    /// The panel should cost nothing while closed. Shows it for a few seconds in the corner of the screen.
+    @MainActor static func idleCost(_ s: MixerSnapshot) -> String {
+        let v = NSHostingView(rootView: Panel(model: Model(preview: s)))
+        let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: 20, y: 120), size: v.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
+        w.contentView = v; w.level = .floating
+        // Needs a real event loop: before launch, macOS doesn't pace animations or report what is visible.
+        var open = 0.0, closed = 0.0, at = 0.0, seen = false
+        NSApp.setActivationPolicy(.accessory)
+        let steps: [(Double, () -> Void)] = [
+            (0, { w.orderFrontRegardless() }), (1.5, { at = Probe.usage().cpu }), (4.5, { open = (Probe.usage().cpu - at) / 3 * 100; seen = w.occlusionState.contains(.visible); w.orderOut(nil) }),
+            (6, { at = Probe.usage().cpu }), (9, {
+                closed = (Probe.usage().cpu - at) / 3 * 100
+                NSApp.stop(nil)
+                NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)
+                    .map { NSApp.postEvent($0, atStart: true) }
+            }),
+        ]
+        for (t, f) in steps { DispatchQueue.main.asyncAfter(deadline: .now() + t, execute: f) }
+        NSApp.run()
+        return String(format: "  open %.1f%%, closed %.1f%%", open, closed) + (seen ? "" : " (the screen is off, so open counts as closed)")
+    }
+    /// Works the panel with key presses alone, in a window of our own.
+    @MainActor static func keyboard(_ s: MixerSnapshot) -> String {
+        final class KeyWindow: NSWindow { override var canBecomeKey: Bool { true }; override var isKeyWindow: Bool { true } }
+        let m = Model(preview: s), v = NSHostingView(rootView: Panel(model: m))
+        let w = KeyWindow(contentRect: NSRect(x: -5000, y: -5000, width: 320, height: v.fittingSize.height), styleMask: .borderless, backing: .buffered, defer: false)
+        w.contentView = v; w.orderFrontRegardless()
+        func press(_ code: UInt16, _ chars: String) {
+            for t in [NSEvent.EventType.keyDown, .keyUp] {
+                NSEvent.keyEvent(with: t, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
+                                 characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code).map(w.sendEvent)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        }
+        func now() -> String { m.snap.rows.map { "\($0.name) \(Int(($0.setting.volume * 100).rounded()))%\($0.setting.muted ? " muted" : "")" }.joined(separator: ", ") }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        var out = ["  start: " + now()]
+        func arrow(_ c: Int) -> String { String(UnicodeScalar(c)!) }
+        for (name, code, chars) in [("Left", 123, arrow(NSLeftArrowFunctionKey)), ("Tab", 48, "\t"), ("Left", 123, arrow(NSLeftArrowFunctionKey)), ("Up", 126, arrow(NSUpArrowFunctionKey)), ("Home", 115, arrow(NSHomeFunctionKey)),
+                                    ("End", 119, arrow(NSEndFunctionKey)), ("Space", 49, " "), ("M", 46, "m"), ("Tab", 48, "\t"), ("Left", 123, arrow(NSLeftArrowFunctionKey))] as [(String, UInt16, String)] {
+            press(code, chars); out.append("  \(name): " + now())
+        }
+        w.orderOut(nil)
+        return out.joined(separator: "\n")
+    }
+    /// What VoiceOver finds, in order. SwiftUI's elements only answer when asked by name.
+    @MainActor static func describe(_ e: NSObject, _ depth: Int, _ out: inout [String]) {
+        func ask(_ name: String) -> Any? { e.responds(to: NSSelectorFromString(name)) ? e.value(forKey: name) : nil }
+        let role = ask("accessibilityRole") as? String ?? "?"
+        let parts = ["accessibilityLabel", "accessibilityTitle", "accessibilityValueDescription", "accessibilityValue", "accessibilityHelp"]
+            .compactMap { ask($0).map { "\($0)" } }.filter { !$0.isEmpty }
+        if !parts.isEmpty { out.append(String(repeating: "  ", count: depth) + role + ": " + parts.joined(separator: " | ")) }
+        for c in ask("accessibilityChildren") as? [NSObject] ?? [] { describe(c, depth + (parts.isEmpty ? 0 : 1), &out) }
+    }
+}
+
+@MainActor final class MeterLevels: ObservableObject {
+    @Published var values: [String: Double] = [:]
 }
 
 @MainActor final class Model: ObservableObject {
     @Published var snap = MixerSnapshot()
-    @Published var allowed: Bool?
+    @Published var access: Permission.Access?   // nil while checking
     @Published var duck = UserDefaults.standard.object(forKey: "duck") as? Bool ?? true { didSet { push() } }
     @Published var level = UserDefaults.standard.object(forKey: "duckLevel") as? Double ?? 0.3 { didSet { push() } }
-    private let mixer = Mixer()
-    init(preview: MixerSnapshot, allowed: Bool = true) { snap = preview; self.allowed = allowed }
+    private let mixer = Mixer(), preview: Bool
+    let meters = MeterLevels()
+    private var metering = false
+    func setMetering(_ enabled: Bool) {
+        guard !preview, enabled != metering else { return }
+        metering = enabled
+        mixer.setMetering(enabled)
+        if !enabled { meters.values = [:] }
+    }
+    init(preview: MixerSnapshot, access: Permission.Access = .ok) {
+        self.preview = true; snap = preview; self.access = access
+        for row in preview.rows where row.playing {
+            let gain = GainPolicy.gain(row.setting, ducked: row.ducked, duckLevel: level)
+            meters.values[row.id] = MeterScale.level(0.48 * gain, previous: 0)
+        }
+    }
     init() {
+        preview = false
+        mixer.onLevels = { [weak self] values in
+            MainActor.assumeIsolated {
+                guard let self, self.metering else { return }
+                self.meters.values = values
+            }
+        }
         mixer.onChange = { [weak self] s in MainActor.assumeIsolated { self?.snap = s } }
         checkPermission()
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [mixer] _ in mixer.wake() }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [mixer] _ in mixer.shutDown() }
     }
     func checkPermission() {
-        allowed = nil
+        if preview { return }
+        access = nil
         Task.detached { [mixer] in
-            let ok = Permission.works()
+            let result = Permission.check()
             // Without permission a tap would silence apps, so the mixer only starts once it is proven to work.
-            if ok { mixer.start() }
-            await MainActor.run { self.allowed = ok }
+            if result == .ok { mixer.start() }
+            await MainActor.run { self.access = result }
         }
     }
     func set(_ row: MixerRow, _ f: (inout AppSetting) -> Void) {
         guard let i = snap.rows.firstIndex(where: { $0.id == row.id }) else { return }
         f(&snap.rows[i].setting)
-        mixer.set(row.id, snap.rows[i].setting)
+        if !preview { mixer.set(row.id, snap.rows[i].setting) }
     }
     func setOutput(_ id: String) { mixer.setOutput(id) }
     func setRestored(_ on: Bool) { snap.restored = on; mixer.setRestored(on) }
-    private func push() { mixer.setDucking(enabled: duck, level: level) }
+    private func push() { if !preview { mixer.setDucking(enabled: duck, level: level) } }
 }
 
 struct UnderduckApp: App {

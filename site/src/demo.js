@@ -26,6 +26,15 @@
     $('rows').append(r)
   }
 
+  const duck = $('duck'), swimmer = duck.parentElement
+  function splash(dive) {
+    swimmer.classList.remove('diving', 'splashing')
+    // Restart the single splash even when the user taps in quick succession.
+    void swimmer.offsetWidth
+    swimmer.classList.add(dive ? 'diving' : 'splashing')
+  }
+  duck.addEventListener('click', () => splash(true))
+
   function draw() {
     for (const a of apps) {
       const now = heard(a), low = a.muted || now < a.vol - 0.001, q = s => a.row.querySelector(s)
@@ -37,17 +46,21 @@
       q('.mark').style.left = `clamp(12px, calc(${a.vol * 100}% - 3px), calc(100% - 15px))`
       q('b').textContent = a.muted ? 'Muted' : Math.round(now * 100) + '%'
       q('input').value = Math.round(a.vol * 100)
+      q('input').setAttribute('aria-valuetext', a.muted ? 'Muted' : Math.round(a.vol * 100) + '%' + (low ? `, lowered to ${Math.round(now * 100)}% by the call` : ''))
       q('button').setAttribute('aria-label', (a.muted ? 'Unmute ' : 'Mute ') + a.name)
       if (sound) sound.level(a.id, a.id === 'call' && !calling ? 0 : now * now)
     }
-    $('duck').style.setProperty('--vol', heard(apps[0]))
+    const music = heard(apps[0])
+    const submerged = music <= 0.25
+    if (duck.disabled !== submerged) splash(false)
+    duck.disabled = submerged
+    duck.style.setProperty('--vol', music)
     $('oncall').hidden = !calling
     $('callnote').textContent = restored ? 'Other apps are back up' : 'Other apps are quieter'
     $('restore').textContent = restored ? 'Lower' : 'Restore'
     $('call').textContent = calling ? 'Hang up' : 'Start a call'
-    $('call').setAttribute('aria-pressed', calling)
+    $('call').classList.toggle('on', calling)
     $('sound').textContent = sound ? 'Stop sound' : 'Play sound'
-    $('sound').setAttribute('aria-pressed', !!sound)
     pond.classList.toggle('playing', !!sound)
   }
   $('call').addEventListener('click', () => { calling = !calling; restored = false; draw() })

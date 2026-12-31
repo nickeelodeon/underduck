@@ -11,11 +11,43 @@ How to write an entry:
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-31
+
 ### Added
+- Live meters beside each playing app show its audio level as you adjust the volume or take a call.
+- The homepage shows how Underduck lowers volume in Swift, with links to the source code, MIT license, releases and issue tracker.
+- A new Privacy page explains how Underduck handles sound, detects calls and remembers settings, plus what the website saves in your browser.
+- A lost duck now points you home or to Help when a website link leads to a missing page.
+- Help highlights search matches and opens matching answers. Jump straight to common fixes or copy a link to a specific answer.
+- Follow illustrated installation steps on the homepage and in Help, from moving Underduck into Applications to adjusting your first app.
+- Tap the homepage duck to make it dive. It wears headphones when you play sound in the demo.
+- The website follows your device’s appearance. Choose Light or Dark in the navigation bar to save a different preference.
 - A website, with a demo you can play with and this page of updates.
+- Control the panel from the keyboard: arrow keys change the level, Home and End jump to 0% and 100%, and Space or M mutes.
+- A help page on the website, with install steps, fixes for common problems and answers to questions.
 
 ### Changed
+- You can now open Privacy from the top navigation on every page.
+- Waves roll past the duck, clouds drift across the daytime sky, and stars twinkle at night. Switching themes fades between the two scenes in supported browsers. Pause the scenery in the footer or use Reduce Motion on your device.
+- Switch between Light, System and Dark directly in the navigation bar.
+- Try the mixer and find installation instructions at the top of the homepage. The navigation stays in view as you scroll, and every page now links to support topics in the footer.
+- Updates now separates upcoming changes from released versions in a timeline.
+- In Help, press Command-K or Control-K to search. Use the clear button to see all topics again.
+- Search Help, jump to a topic or expand a single answer. Installation now has a numbered walkthrough.
+- The website’s navigation now pairs each link with an icon and highlights the current page on Help and Updates.
 - The website’s home page now uses pictures to show how calls, sound delay and saved levels work.
+- VoiceOver now reads each app’s level, whether it’s muted, and how far a call has lowered it.
+- Clearer messages when audio access is off, no speakers are connected, Mac audio isn’t responding, or an output can’t be used.
+- The website works better with keyboards and VoiceOver, and links to it now show a picture.
+
+### Fixed
+- Underduck could crash if your headphones disconnected at the wrong moment.
+- If sound gets stuck, Underduck now notices within a few seconds, plays the app normally, and then tries again. Before, the app could stay silent.
+- After a brief audio problem, Underduck goes back to your chosen level by itself.
+- Calls are noticed reliably when two call apps are open at once.
+- When headphones start late after silence, sound gets back in step with video in about a second. It used to take around 20 seconds.
+- Underduck no longer uses battery to animate its panel while the panel is closed.
+- With two copies of Underduck open, one could turn down its own sound.
 
 ## 0.2.0 - 2026-12-31
 

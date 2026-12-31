@@ -56,6 +56,10 @@ public enum HAL {
             return AudioObjectGetPropertyData(d, &a, 0, nil, &size, &v) == noErr && v == 1 && name(d) != "Underduck"
         }
     }
+    public static func isMuted(_ d: AudioObjectID) -> Bool {
+        var a = address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput), v: UInt32 = 0, size: UInt32 = 4
+        return AudioObjectGetPropertyData(d, &a, 0, nil, &size, &v) == noErr && v == 1
+    }
     @discardableResult public static func setDefaultOutput(_ d: AudioObjectID) -> Bool {
         var a = address(kAudioHardwarePropertyDefaultOutputDevice), v = d
         return AudioObjectSetPropertyData(system, &a, 0, nil, 4, &v) == noErr

@@ -21,6 +21,8 @@ public struct MixerSnapshot: Equatable, Sendable {
     /// The app on the call, and whether the person asked for normal levels during it.
     public var callerID: String?, restored = false
     public var outputs: [OutputDevice] = [], outputID = ""
+    /// The output we were asked to switch to but couldn't.
+    public var outputProblem: String?
     public init(device: String = "", rows: [MixerRow] = [], caller: String? = nil) { self.device = device; self.rows = rows; self.caller = caller }
 }
 
@@ -31,6 +33,10 @@ enum AppIdentity {
         "com.apple.avconferenced": "com.apple.FaceTime",
         "com.apple.FaceTime.FTConversationService": "com.apple.FaceTime",
     ]
+    static func hasPath(_ pid: pid_t) -> Bool {
+        var buf = [CChar](repeating: 0, count: 4096)
+        return proc_pidpath(pid, &buf, 4096) > 0
+    }
     static func resolve(pid: pid_t, bundleID: String) -> (id: String, name: String)? {
         if let s = services[bundleID] { return (s, s.components(separatedBy: ".").last!) }
         var buf = [CChar](repeating: 0, count: 4096)
@@ -59,7 +65,12 @@ public final class Mixer: @unchecked Sendable {
     private var known: [String: (name: String, bundles: Set<String>)] = [:]
     private var identities: [AudioObjectID: (id: String, name: String, bundle: String)?] = [:]
     private var sessions: [String: AppSession] = [:]
-    private var errors: [String: String] = [:]
+    private var meterTaps: [String: MeterTap] = [:]
+    private var meterRetries = RetryPlan()
+    private var meterTimer: DispatchSourceTimer?
+    private var levels: [String: Double] = [:]
+    public var onLevels: (([String: Double]) -> Void)?
+    private var errors: [String: String] = [:], retries = RetryPlan()
     private var silentSince: [String: TimeInterval] = [:]
     private var fullSince: [String: TimeInterval] = [:]
     private var listeners: [Listener] = [], deviceListener: Listener?
@@ -70,7 +81,7 @@ public final class Mixer: @unchecked Sendable {
     private var calls = CallDetector(), caller: String?
     private var book: SettingsBook, duckEnabled: Bool, duckLevel: Double
     private var last = MixerSnapshot()
-    private let defaults: UserDefaults?, only: Set<String>?
+    private let defaults: UserDefaults?, only: Set<String>?, filter = SelfFilter(own: Bundle.main.bundleIdentifier)
     public var onChange: ((MixerSnapshot) -> Void)?
 
     /// For tests: pass `defaults: nil` so nothing is saved, and `only` to leave every other app alone.
@@ -80,12 +91,15 @@ public final class Mixer: @unchecked Sendable {
         duckEnabled = defaults?.object(forKey: "duck") as? Bool ?? true
         duckLevel = defaults?.object(forKey: "duckLevel") as? Double ?? 0.3
         if let k = defaults?.dictionary(forKey: "known") as? [String: [String]] {
-            for (id, v) in k where !v.isEmpty { known[id] = (v[0], Set(v.dropFirst())) }
+            for (id, v) in k where !v.isEmpty { known[id] = (v[0], filter.others(Set(v.dropFirst()))) }
         }
     }
     public func start() {
         q.async { [self] in
+            guard timer == nil else { return }
             listeners = [
+                // macOS's audio service restarted: everything we made is gone, so start over.
+                Listener(HAL.system, kAudioHardwarePropertyServiceRestarted, q) { [weak self] in self?.reset() },
                 Listener(HAL.system, kAudioHardwarePropertyProcessObjectList, q) { [weak self] in self?.refresh() },
                 Listener(HAL.system, kAudioHardwarePropertyDefaultOutputDevice, q) { [weak self] in self?.refresh() },
             ]
@@ -95,11 +109,71 @@ public final class Mixer: @unchecked Sendable {
             t.resume(); timer = t
         }
     }
+    /// Call after the Mac wakes. Devices may have changed while it slept, so give failed apps a fresh chance.
+    public func wake() { q.async { [self] in guard timer != nil else { return }; errors = [:]; retries.forgetAll(); meterRetries.forgetAll(); refresh() } }
+    private func reset() {
+        meterTaps = [:]; meterRetries.forgetAll(); levels = [:]
+        sessions = [:]; identities = [:]; processListeners = [:]; deviceListener = nil
+        device = 0; deviceUID = ""; deviceRate = 0; errors = [:]; retries.forgetAll()
+        refresh()
+    }
     /// Stops everything and gives every app its normal sound back.
-    public func shutDown() { q.sync { timer?.cancel(); timer = nil; listeners = []; processListeners = [:]; deviceListener = nil; sessions = [:] } }
+    public func shutDown() { q.sync { stopMeters(); timer?.cancel(); timer = nil; listeners = []; processListeners = [:]; deviceListener = nil; sessions = [:] } }
+
+    /// Meter work is separate from snapshots so only the small meter views redraw.
+    public func setMetering(_ enabled: Bool) {
+        q.async { [self] in
+            guard enabled, timer != nil else { stopMeters(); return }
+            guard meterTimer == nil else { return }
+            for session in sessions.values { _ = session.takePeak() }
+            let t = DispatchSource.makeTimerSource(queue: q)
+            meterTimer = t
+            syncMeters()
+            t.schedule(deadline: .now() + .milliseconds(50), repeating: .milliseconds(50), leeway: .milliseconds(5))
+            t.setEventHandler { [weak self] in self?.sampleMeters() }
+            t.resume()
+        }
+    }
+
+    private func stopMeters() {
+        meterTimer?.cancel()
+        meterTimer = nil
+        meterTaps.removeAll()
+        meterRetries.forgetAll()
+        levels.removeAll()
+    }
+
+    private func syncMeters() {
+        guard meterTimer != nil else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        meterTaps = meterTaps.filter { id, tap in
+            apps[id]?.output == true && apps[id]?.processes == tap.members && sessions[id] == nil
+        }
+        for (id, app) in apps where app.output && sessions[id] == nil && meterTaps[id] == nil && errors[id] == nil {
+            guard meterRetries.canTry(id, now: now) else { continue }
+            do {
+                meterTaps[id] = try MeterTap(app.processes)
+                meterRetries.forget(id)
+            } catch {
+                meterRetries.failed(id, now: now)
+            }
+        }
+    }
+
+    private func sampleMeters() {
+        guard meterTimer != nil else { return }
+        var next: [String: Double] = [:]
+        for (id, app) in apps where app.output {
+            guard let peak = sessions[id]?.takePeak() ?? meterTaps[id]?.takePeak() else { continue }
+            next[id] = MeterScale.level(peak, previous: levels[id] ?? 0)
+        }
+        guard next != levels else { return }
+        levels = next
+        DispatchQueue.main.async { [weak self, next] in self?.onLevels?(next) }
+    }
 
     public func set(_ app: String, _ s: AppSetting) {
-        q.async { [self] in book[app, deviceUID] = s; errors[app] = nil; save(); apply() }
+        q.async { [self] in book[app, deviceUID] = s; errors[app] = nil; retries.forget(app); save(); apply() }
     }
     public func setDucking(enabled: Bool, level: Double) {
         q.async { [self] in duckEnabled = enabled; duckLevel = level; save(); apply() }
@@ -108,8 +182,10 @@ public final class Mixer: @unchecked Sendable {
     public func setRestored(_ on: Bool) { q.async { [self] in restored = on && caller != nil; apply() } }
     public func setOutput(_ uid: String) {
         q.async { [self] in
-            guard let d = HAL.outputs().first(where: { HAL.uid($0) == uid }) else { return }
-            HAL.setDefaultOutput(d); refresh()
+            let d = HAL.outputs().first { HAL.uid($0) == uid }
+            let ok = d.map(HAL.setDefaultOutput) ?? false
+            outputProblem = ok ? nil : last.outputs.first { $0.id == uid }?.name ?? "that output"
+            refresh()
         }
     }
     public func inspect(_ app: String) -> (tapped: Bool, running: Bool) {
@@ -121,9 +197,13 @@ public final class Mixer: @unchecked Sendable {
     }
     public func loudFrames(_ app: String) -> (captured: UInt64, played: UInt64) { q.sync { sessions[app]?.loudFrames ?? (0, 0) } }
     public func captureCallbacks(_ app: String) -> UInt64 { q.sync { sessions[app]?.captureCallbacks ?? 0 } }
+    public func freezeForTest(_ app: String) { q.sync { sessions[app]?.freezeForTest() } }
+    /// How many times we had to let go of an app because something went wrong.
+    public var failures: Int { q.sync { failed } }
     public func path(_ app: String) -> String { q.sync { sessions[app]?.path ?? "none" } }
     public func simulateCall(_ id: String?) { q.async { [self] in caller = id; if id == nil { restored = false }; simulated = id != nil; apply() } }
-    private var simulated = false, restored = false
+    private var outputProblem: String?
+    private var simulated = false, restored = false, failed = 0
 
     private func save() {
         guard let defaults else { return }
@@ -137,7 +217,9 @@ public final class Mixer: @unchecked Sendable {
         for gone in Set(identities.keys).subtracting(list) { identities[gone] = nil; processListeners[gone] = nil }
         for p in list where identities[p] == nil {
             let pid = HAL.pid(p), b = HAL.bundleID(p)
-            let who = pid == me ? nil : AppIdentity.resolve(pid: pid, bundleID: b)
+            // Too early or already gone. Look again next time rather than ignoring the app for good.
+            guard pid == me || AppIdentity.hasPath(pid) else { continue }
+            let who = pid == me || filter.isSelf(b) ? nil : AppIdentity.resolve(pid: pid, bundleID: b)
             identities[p] = .some(who.map { ($0.id, $0.name, b) })
             guard who != nil else { continue }
             processListeners[p] = [kAudioProcessPropertyIsRunningInput, kAudioProcessPropertyIsRunningOutput].map {
@@ -176,14 +258,20 @@ public final class Mixer: @unchecked Sendable {
             // AirPods drop to a lower sample rate when their mic turns on; follow that too.
             deviceListener = Listener(d, kAudioDevicePropertyNominalSampleRate, q) { [weak self] in self?.refresh() }
         }
-        device = d; deviceUID = uid; deviceRate = r
-        errors = [:]
+        meterTaps.removeAll()
+        meterRetries.forgetAll()
+        device = d; deviceUID = uid; deviceRate = r; outputProblem = nil
+        errors = [:]; retries.forgetAll()
         for (id, s) in sessions {
             do { try s.move(to: uid) } catch { fail(id, error) }
         }
     }
     /// Never leave an app silent: on any failure, let go so macOS plays it normally.
-    private func fail(_ id: String, _ error: Error) { sessions[id] = nil; errors[id] = "\(error)" }
+    private func fail(_ id: String, _ error: Error) {
+        sessions[id] = nil; silentSince[id] = nil; fullSince[id] = nil
+        errors[id] = "\(error)"; failed += 1
+        retries.failed(id, now: ProcessInfo.processInfo.systemUptime)
+    }
 
     private func apply() {
         guard !deviceUID.isEmpty else { return }
@@ -194,13 +282,14 @@ public final class Mixer: @unchecked Sendable {
         var ids = Set(apps.keys).union(sessions.keys)
         if #available(macOS 26.0, *) { ids.formUnion(book.apps(on: deviceUID).filter { known[$0] != nil }) }
 
-        for id in ids where errors[id] == nil {
+        for id in ids where sessions[id] != nil || retries.canTry(id, now: now) {
             let a = apps[id], bundles = (known[id]?.bundles ?? []).union(a?.bundles ?? []).sorted()
             let ducked = isDucked(id)
             let gain = GainPolicy.gain(book[id, deviceUID], ducked: ducked, duckLevel: duckLevel)
             let playing = a?.output ?? false
             do {
                 if GainPolicy.needsTap(gain) {
+                    meterTaps[id] = nil
                     fullSince[id] = nil
                     if let s = sessions[id] {
                         s.setGain(gain, ms: ducked ? 250 : 40)
@@ -215,6 +304,7 @@ public final class Mixer: @unchecked Sendable {
                     fullSince[id] = since
                     if now - since > 1 || !playing { sessions[id] = nil; fullSince[id] = nil }
                 }
+                if errors[id] != nil { errors[id] = nil }   // it worked this time
                 guard let s = sessions[id] else { continue }
                 if let a { s.setMembers(a.processes, bundleIDs: bundles) }
                 if playing {
@@ -224,11 +314,12 @@ public final class Mixer: @unchecked Sendable {
                     // Release the output soon after the app goes quiet, so AirPods can switch and the Mac can sleep.
                     let since = silentSince[id] ?? now
                     silentSince[id] = since
-                    if now - since > Self.idleRelease { s.stop(); silentSince[id] = nil }
+                    if now - since > Self.idleRelease { silentSince[id] = nil; try s.stop() }
                 }
                 if checkStall, s.isStalled() { throw AudioError(what: "Audio stalled; playback", status: kAudioHardwareNotRunningError) }
             } catch { fail(id, error) }
         }
+        syncMeters()
         publish()
     }
     private func isDucked(_ id: String) -> Bool { duckEnabled && !restored && caller != nil && caller != id }
@@ -250,7 +341,7 @@ public final class Mixer: @unchecked Sendable {
                      processed: sessions[id]?.running ?? false, ducked: isDucked(id), error: errors[id])
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         var s = MixerSnapshot(device: HAL.name(device), rows: rows, caller: caller.map { apps[$0]?.name ?? known[$0]?.name ?? $0 })
-        s.callerID = caller; s.restored = restored; s.outputID = deviceUID
+        s.callerID = caller; s.restored = restored; s.outputID = deviceUID; s.outputProblem = outputProblem
         s.outputs = HAL.outputs().compactMap { d in HAL.uid(d).map { OutputDevice(id: $0, name: HAL.name(d), symbol: Self.symbol(d)) } }
         guard s != last else { return }
         last = s

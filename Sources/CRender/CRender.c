@@ -29,7 +29,35 @@ void render_set_gain(RenderState *s, float gain, float ms) {
     atomic_store(&s->target, gain);
 }
 unsigned long long render_callbacks(const RenderState *s) { return atomic_load(&s->callbacks); }
-float render_input_peak_and_reset(RenderState *s) { return atomic_exchange(&s->peak, 0); }
+float render_peak_and_reset(RenderState *s) { return atomic_exchange(&s->peak, 0); }
+
+// One audio writer, one reader that only exchanges the peak for zero.
+// A reset during processing must not carry a previous block into the next interval.
+static void publish_peak(RenderState *s, float peak) {
+    float old = atomic_load_explicit(&s->peak, memory_order_relaxed);
+    if (peak > old) atomic_store_explicit(&s->peak, peak, memory_order_relaxed);
+    else if (peak > 0) {
+        // If the reader just reset the larger peak, publish this block instead.
+        float zero = 0;
+        atomic_compare_exchange_strong_explicit(&s->peak, &zero, peak, memory_order_relaxed, memory_order_relaxed);
+    }
+}
+
+OSStatus meter_ioproc(AudioObjectID d, const AudioTimeStamp *now, const AudioBufferList *in,
+                      const AudioTimeStamp *it, AudioBufferList *out, const AudioTimeStamp *ot, void *state) {
+    float peak = 0;
+    for (UInt32 i = 0; i < in->mNumberBuffers; i++) {
+        const AudioBuffer *b = &in->mBuffers[i];
+        const float *samples = b->mData;
+        if (!samples) continue;
+        for (UInt32 j = 0; j < b->mDataByteSize / sizeof(float); j++) {
+            float a = fabsf(samples[j]);
+            if (a > peak) peak = a;
+        }
+    }
+    publish_peak(state, peak);
+    return noErr;
+}
 
 static void clear(AudioBufferList *out) {
     if (!out) return;
@@ -61,23 +89,21 @@ void render_process(RenderState *s, const AudioBufferList *in, AudioBufferList *
     }
     if (!found) return;
 
-    float g = s->current, peak = atomic_load_explicit(&s->peak, memory_order_relaxed);
+    float g = s->current, peak = 0;
     const float t = atomic_load_explicit(&s->target, memory_order_relaxed);
     const float k = atomic_load_explicit(&s->coeff, memory_order_relaxed);
     for (UInt32 n = 0; n < room; n++) {
         g += (t - g) * k;
         float l = x[n * sc], r = sc > 1 ? x[n * sc + 1] : l;
-        float a = fmaxf(fabsf(l), fabsf(r));
+        float left = found == 1 ? 0.5f * (l + r) * g : l * g;
+        float right = found == 1 ? left : r * g;
+        dst[0][n * stride[0]] = left;
+        if (found == 2) dst[1][n * stride[1]] = right;
+        float a = fmaxf(fabsf(left), fabsf(right));
         if (a > peak) peak = a;
-        if (found == 1) {
-            dst[0][n * stride[0]] = 0.5f * (l + r) * g;
-        } else {
-            dst[0][n * stride[0]] = l * g;
-            dst[1][n * stride[1]] = r * g;
-        }
     }
     s->current = fabsf(t - g) < 1e-6f ? t : g;
-    atomic_store_explicit(&s->peak, peak, memory_order_relaxed);
+    publish_peak(s, peak);
 }
 
 OSStatus render_ioproc(AudioObjectID d, const AudioTimeStamp *now, const AudioBufferList *in, const AudioTimeStamp *it,
@@ -89,11 +115,20 @@ OSStatus render_ioproc(AudioObjectID d, const AudioTimeStamp *now, const AudioBu
 #define RING 65536u     // frames, power of two; over a second, to hold sound while a slow output starts
 #define TOO_LATE 24000u // half a second behind: give up catching up and jump
 #define CATCH_UP 1.015  // slightly fast, to get back in sync without dropping sound (about a quarter semitone)
+// Most of a backlog is cleared by leaving out short slices where the sound repeats itself, blending across each cut.
+// The pitch stays the same. CATCH_UP runs in between. Hiss and rain never match well, but hide a cut anyway, so after
+// PATIENCE tries without a good match the best one will do.
+#define PATIENCE 40u
+#define SLICE_MIN 240u  // 5 ms
+#define SLICE_MAX 1200u // 25 ms, one cycle of a 40 Hz bass note
+#define BLEND 256u
+#define SLICE_GAP 1920u // let 40 ms through between cuts
 struct Pipe {
     RenderState *render;
     unsigned int cushion;
     _Atomic bool primed;                      // written by the play thread
     double frac, debt;                        // play thread only: position between frames; frames still to catch up
+    unsigned int slice, blended, rest, misses;      // play thread only: frames being cut, progress through the blend, wait before the next cut
     _Atomic unsigned long long wrote, read, loudIn, loudOut, blocks;
     _Atomic unsigned int underruns, skips;
     float ring[RING * 2], scratch[8192 * 2];
@@ -102,6 +137,34 @@ static inline const float *frame(const Pipe *p, unsigned long long i) { return p
 static inline bool loud(const float *x) { return fabsf(x[0]) > 1e-7f || fabsf(x[1]) > 1e-7f; }
 static inline float cubic(float a, float b, float c, float d, float t) {
     return b + 0.5f * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+}
+/// How far ahead the sound best matches itself, or 0 if nowhere is close enough. Fixed cost: about 30,000 multiplications.
+static unsigned int best_slice(const Pipe *p, unsigned long long r, unsigned int most, bool strict) {
+    enum { N = BLEND / 4 };
+    float a[N], b[(SLICE_MAX + BLEND) / 4 + 1];
+    if (most > SLICE_MAX) most = SLICE_MAX;
+    if (most < SLICE_MIN) return 0;
+    float ea = 0, eb = 0;
+    for (unsigned int i = 0; i < N; i++) { const float *x = frame(p, r + i * 4); a[i] = x[0] + x[1]; ea += a[i] * a[i]; }
+    for (unsigned int i = 0; i < (most + BLEND) / 4; i++) { const float *x = frame(p, r + i * 4); b[i] = x[0] + x[1]; }
+    // Coarse search at a quarter of the rate, then to the exact frame.
+    float best = 0; unsigned int at = 0;
+    for (unsigned int i = 0; i < N; i++) eb += b[SLICE_MIN / 4 + i] * b[SLICE_MIN / 4 + i];
+    for (unsigned int l = SLICE_MIN / 4; l <= most / 4; l++) {
+        float dot = 0;
+        for (unsigned int i = 0; i < N; i++) dot += a[i] * b[l + i];
+        const float score = dot > 0 ? dot * dot / (ea * eb + 1e-12f) : 0;
+        if (score > best) { best = score; at = l * 4; }
+        if (l < most / 4) eb += b[l + N] * b[l + N] - b[l] * b[l];
+    }
+    if (best <= (strict ? 0.64f : 0)) return 0;     // a correlation of 0.8
+    float least = INFINITY; unsigned int exact = 0;
+    for (unsigned int l = at > SLICE_MIN + 3 ? at - 3 : SLICE_MIN; l <= at + 3 && l <= most; l++) {
+        float d = 0;
+        for (unsigned int i = 0; i < BLEND; i += 2) { const float *x = frame(p, r + i), *y = frame(p, r + l + i); const float e = x[0] + x[1] - y[0] - y[1]; d += e * e; }
+        if (d < least) { least = d; exact = l; }
+    }
+    return exact;
 }
 Pipe *pipe_create(RenderState *render, unsigned int cushion) {
     Pipe *p = calloc(1, sizeof *p);
@@ -117,7 +180,7 @@ unsigned long long pipe_captured(const Pipe *p) { return atomic_load(&p->blocks)
 unsigned long long pipe_loud_captured(const Pipe *p) { return atomic_load(&p->loudIn); }
 unsigned long long pipe_loud_played(const Pipe *p) { return atomic_load(&p->loudOut); }
 void pipe_reset(Pipe *p) {
-    p->primed = false; p->frac = p->debt = 0;
+    p->primed = false; p->frac = p->debt = 0; p->slice = p->rest = 0;
     atomic_store(&p->read, atomic_load(&p->wrote));
 }
 
@@ -160,11 +223,11 @@ OSStatus pipe_play_ioproc(AudioObjectID d, const AudioTimeStamp *now, const Audi
     // Start from the oldest sound, even if we are late: that is the beginning of what the app played.
     if (!p->primed && have >= level) p->primed = true;
     if (p->primed && have > level + TOO_LATE) {
-        r += have - level; have = level; p->frac = p->debt = 0;
+        r += have - level; have = level; p->frac = p->debt = 0; p->slice = 0;
         atomic_fetch_add(&p->skips, 1);
     }
-    if (p->primed && p->debt <= 0 && p->frac == 0 && have > level + 480) p->debt = (double)(have - level);
-    if (p->primed && p->debt >= 32) {
+    if (p->primed && p->debt <= 0 && p->frac == 0 && have > level + 480) { p->debt = (double)(have - level); p->rest = SLICE_GAP; p->misses = 0; }
+    if (p->primed && p->debt >= 32 && !p->slice) {
         // Silence is the best place to catch up.
         unsigned long long k = 0, most = (unsigned long long)p->debt;
         if (most > n) most = n;
@@ -173,10 +236,19 @@ OSStatus pipe_play_ioproc(AudioObjectID d, const AudioTimeStamp *now, const Audi
             r += k; have -= k; p->debt -= (double)k; p->frac = 0;
         }
     }
+    if (p->primed && p->debt > 0 && !p->slice) {
+        if (p->rest > n) p->rest -= n;
+        else if (have > SLICE_MIN + BLEND + n + 8) {
+            const unsigned int queued = (unsigned int)have - BLEND - n - 8, owed = (unsigned int)p->debt;
+            p->slice = best_slice(p, r, owed < queued ? owed : queued, p->misses < PATIENCE); p->blended = 0;
+            p->misses += !p->slice;
+            p->rest = p->slice ? SLICE_GAP : SLICE_GAP / 4;
+        }
+    }
     const bool gliding = p->debt > 0 || p->frac > 0;
-    if (p->primed && have < (gliding ? (unsigned long long)(n * CATCH_UP) + 4 : n)) {
+    if (p->primed && have < (gliding ? (unsigned long long)(n * CATCH_UP) + 4 + p->slice : n)) {
         // Ran dry: hold a bit more back from now on, up to about 20 ms.
-        p->primed = false; p->frac = p->debt = 0;
+        p->primed = false; p->frac = p->debt = 0; p->slice = 0;
         if (p->cushion < 1024) p->cushion *= 2;
         atomic_fetch_add(&p->underruns, 1);
     }
@@ -192,10 +264,20 @@ OSStatus pipe_play_ioproc(AudioObjectID d, const AudioTimeStamp *now, const Audi
             }
             const float *a = frame(p, r - 1), *c = frame(p, r + 1), *e = frame(p, r + 2);
             for (int ch = 0; ch < 2; ch++) o[ch] = cubic(a[ch], x[ch], c[ch], e[ch], (float)p->frac);
+            if (p->slice) {
+                const unsigned long long q = r + p->slice;
+                const float *a2 = frame(p, q - 1), *x2 = frame(p, q), *c2 = frame(p, q + 1), *e2 = frame(p, q + 2);
+                const float w = (float)++p->blended / BLEND;
+                for (int ch = 0; ch < 2; ch++) o[ch] += w * (cubic(a2[ch], x2[ch], c2[ch], e2[ch], (float)p->frac) - o[ch]);
+                if (p->blended == BLEND) {      // fully on the later sound: leave out the slice
+                    for (unsigned int j = 0; j < p->slice; j++) heard += loud(frame(p, r + j));
+                    r += p->slice; p->debt -= p->slice; p->slice = 0;
+                }
+            }
             p->frac += CATCH_UP; p->debt -= CATCH_UP - 1;
             const bool wrapped = p->frac >= 2;          // an extra frame went by, so we are close to a whole frame
             while (p->frac >= 1) { heard += loud(frame(p, r)); r++; p->frac -= 1; }
-            if (p->debt <= 0 && wrapped) p->frac = p->debt = 0;   // back to exact copies
+            if (p->debt <= 0 && wrapped && !p->slice) p->frac = p->debt = 0;   // back to exact copies
         }
         atomic_fetch_add_explicit(&p->loudOut, heard, memory_order_relaxed);
     } else {

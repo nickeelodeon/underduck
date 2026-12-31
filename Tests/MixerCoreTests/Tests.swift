@@ -1,5 +1,6 @@
 import CoreAudio
 import CRender
+import Foundation
 import Testing
 @testable import MixerCore
 
@@ -36,6 +37,80 @@ private func act(_ id: String, _ i: Bool, _ o: Bool) -> AppActivity { AppActivit
     var d = CallDetector()
     d.update([act("com.apple.QuickTimePlayerX", true, true)], now: 0)
     #expect(d.update([act("com.apple.QuickTimePlayerX", true, true)], now: 5) == nil)
+}
+@Test func twoCallAppsInAnyOrderStillStartACall() {
+    var d = CallDetector()
+    let a = act(zoom, true, true), b = act("com.hnc.Discord", true, true)
+    d.update([a, b], now: 0)
+    d.update([b, a], now: 0.3)
+    #expect(d.update([a, b], now: 0.5) == zoom)
+}
+@Test func reconnectingKeepsTheCall() {
+    var d = CallDetector()
+    d.update([act(zoom, true, true)], now: 0); d.update([act(zoom, true, true)], now: 1)
+    #expect(d.update([], now: 3) == zoom)
+    #expect(d.update([act(zoom, true, true)], now: 3.2) == zoom)
+    #expect(d.update([], now: 5.5) == zoom)                  // the hold counts from when it was last seen
+    #expect(d.update([], now: 5.8) == nil)
+}
+@Test func switchingCallAppsMovesTheCall() {
+    var d = CallDetector()
+    d.update([act(zoom, true, true)], now: 0); d.update([act(zoom, true, true)], now: 1)
+    let other = act("com.apple.FaceTime", true, true)
+    #expect(d.update([other], now: 2) == zoom)
+    #expect(d.update([other], now: 3.6) == nil)
+    #expect(d.update([other], now: 4.1) == "com.apple.FaceTime")
+}
+@Test func browserNeedsBothMicAndSound() {
+    var d = CallDetector()
+    d.update([act(chrome, true, false)], now: 0)
+    #expect(d.update([act(chrome, true, false)], now: 5) == nil)   // dictating into a page
+}
+@Test func retriesWaitLongerEachTime() {
+    var r = RetryPlan()
+    #expect(r.canTry("a", now: 0))
+    r.failed("a", now: 0)
+    #expect(!r.canTry("a", now: 1.9) && r.canTry("a", now: 2) && r.canTry("b", now: 0))
+    r.failed("a", now: 2)
+    #expect(!r.canTry("a", now: 5.9) && r.canTry("a", now: 6))
+    var t = 6.0
+    for _ in 0..<20 { r.failed("a", now: t); t += RetryPlan.longestWait }
+    #expect(r.canTry("a", now: t))                           // never gives up
+    r.forget("a")
+    #expect(r.canTry("a", now: t))
+}
+@Test func aLongHealthyStretchResetsTheWait() {
+    var r = RetryPlan()
+    for i in 0..<5 { r.failed("a", now: Double(i)) }
+    r.failed("a", now: 1000)
+    #expect(r.canTry("a", now: 1002))
+}
+@Test func settingsSurviveSaving() throws {
+    var b = SettingsBook()
+    b["a", "airpods"] = AppSetting(volume: 0.3, muted: true)
+    let back = try JSONDecoder().decode(SettingsBook.self, from: JSONEncoder().encode(b))
+    #expect(back == b && back["a", "airpods"].muted && back.apps(on: "airpods") == ["a"])
+}
+@Test func resettingAnAppForgetsIt() {
+    var b = SettingsBook()
+    b["a", "x"].muted = true
+    #expect(b.apps(on: "x") == ["a"])
+    b["a", "x"] = AppSetting()
+    #expect(b.apps(on: "x").isEmpty)
+}
+@Test func loweringIsNeverLouderThanNormal() {
+    for v in stride(from: 0.0, through: 1, by: 0.1) {
+        for d in [-1, 0, 0.3, 1, 5] {
+            let s = AppSetting(volume: v)
+            #expect(GainPolicy.gain(s, ducked: true, duckLevel: d) <= GainPolicy.gain(s, ducked: false, duckLevel: d))
+        }
+    }
+}
+@Test func neverProcessesItsOwnSound() {
+    let f = SelfFilter(own: "app.underduck.Underduck")
+    #expect(f.isSelf("app.underduck.Underduck"))
+    #expect(f.others(["app.underduck.Underduck", "app.underduck.Underduck.tone", chrome]) == ["app.underduck.Underduck.tone", chrome])
+    #expect(!SelfFilter(own: nil).isSelf(""))
 }
 @Test func settingsArePerDeviceAndClamped() {
     var b = SettingsBook()
@@ -150,7 +225,8 @@ private func run(_ s: OpaquePointer, frames: Int, inCh: UInt32 = 2, outCh: UInt3
     #expect(pipe_underruns(p) == 0 && pipe_skips(p) == 0)
     #expect(abs(heard[0] - 1) < 0.01)                        // the very first sample is there
     #expect(pipe_fill(p) <= 128 + 128 + 480)
-    let jump = zip(heard, heard.dropFirst()).map { abs($1 - $0) }.prefix(silenceAfter ? 14000 : .max).max()!
+    let end = heard.lastIndex { abs($0) > 0.2 }!                 // the test's own sound stops dead here
+    let jump = zip(heard, heard.dropFirst()).map { abs($1 - $0) }.prefix(silenceAfter ? end - 2 : .max).max()!
     #expect(jump < Float(w) * 1.05)                          // no clicks
     if silenceAfter { #expect(pipe_loud_played(p) == pipe_loud_captured(p)) }
 }
@@ -172,4 +248,89 @@ private func run(_ s: OpaquePointer, frames: Int, inCh: UInt32 = 2, outCh: UInt3
     push(0.5); push(0)
     #expect(pipe_fill(p) == 256)
     #expect(pipe_loud_captured(p) == 128)
+}
+
+/// How long it takes to get back in sync after the output woke up 300 ms late, with steady sound.
+@Test(arguments: ["tone", "chord", "noise"]) func pipeCatchesUpQuickly(kind: String) {
+    let s = render_create(48000, 1)!, p = pipe_create(s, 128)!
+    defer { pipe_destroy(p); render_destroy(s) }
+    var ts = AudioTimeStamp(), none = AudioBufferList(mNumberBuffers: 0, mBuffers: .init()), k = 0, heard: [Float] = []
+    var random = SystemRandomNumberGenerator()
+    func sample(_ i: Int) -> Float {
+        let t = Double(i) / 48000 * 2 * .pi
+        switch kind {
+        case "tone": return Float(0.5 * sin(440 * t))
+        case "chord": return Float(0.15 * (sin(220 * t) + sin(277.18 * t) + sin(329.63 * t) + sin(440 * t)))
+        default: return Float.random(in: -0.3...0.3, using: &random)
+        }
+    }
+    func io(_ x: inout [Float], _ body: (UnsafeMutablePointer<AudioBufferList>) -> Void) {
+        x.withUnsafeMutableBytes { b in
+            var a = AudioBufferList(mNumberBuffers: 1, mBuffers: .init(mNumberChannels: 2, mDataByteSize: UInt32(b.count), mData: b.baseAddress)); body(&a)
+        }
+    }
+    func push() {
+        var x = (0..<256).map { sample(k + $0 / 2) }; k += 128
+        io(&x) { _ = pipe_capture_ioproc(0, &ts, $0, &ts, &none, &ts, UnsafeMutableRawPointer(p)) }
+    }
+    for _ in 0..<113 { push() }
+    var synced: Double?, slowest = 0.0
+    for i in 0..<12000 {
+        push()
+        var y = [Float](repeating: 0, count: 256)
+        let t0 = DispatchTime.now().uptimeNanoseconds
+        io(&y) { _ = pipe_play_ioproc(0, &ts, &none, &ts, $0, &ts, UnsafeMutableRawPointer(p)) }
+        slowest = max(slowest, Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6)
+        heard += stride(from: 0, to: 256, by: 2).map { y[$0] }
+        if synced == nil, pipe_fill(p) <= 128 + 128 + 480 { synced = Double(i) * 128 / 48000 }
+    }
+    let jump = zip(heard, heard.dropFirst()).map { abs($1 - $0) }.max()!
+    print("CATCHUP \(kind): \(synced ?? -1) s, biggest step \(jump), slowest callback \(slowest) ms")
+    #expect(pipe_underruns(p) == 0 && pipe_skips(p) == 0)
+    #expect(synced ?? 99 < 2.5)
+    if kind != "noise" {                                     // no clicks: never steeper than the sound itself
+        let own = (1..<48000).map { abs(sample($0) - sample($0 - 1)) }.max()!
+        #expect(jump < own * 1.1)
+    }
+}
+
+@Test func renderedPeakFollowsGainAndResets() {
+    let s = render_create(48000, 0.25)!
+    defer { render_destroy(s) }
+    _ = run(s, frames: 128)
+    #expect(render_peak_and_reset(s) == 0.25)
+    #expect(render_peak_and_reset(s) == 0)
+    render_set_gain(s, 0, 10)
+    _ = run(s, frames: 4800)
+    _ = render_peak_and_reset(s)
+    _ = run(s, frames: 128)
+    #expect(render_peak_and_reset(s) < 0.001)
+}
+
+@Test func meterReadsBothChannelsWithoutChangingPlayback() {
+    let s = render_create(48000, 1)!
+    defer { render_destroy(s) }
+    func capture(_ samples: [Float]) {
+        var data = samples
+        var ts = AudioTimeStamp(), none = AudioBufferList(mNumberBuffers: 0, mBuffers: .init())
+        data.withUnsafeMutableBytes { bytes in
+            var input = AudioBufferList(mNumberBuffers: 1, mBuffers: .init(mNumberChannels: 2,
+                mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
+            _ = meter_ioproc(0, &ts, &input, &ts, &none, &ts, UnsafeMutableRawPointer(s))
+        }
+        #expect(data == samples)
+    }
+    capture([0.1, -0.8, 0.2, 0.3])
+    capture([0.4, 0.2])
+    #expect(render_peak_and_reset(s) == 0.8)
+    capture([0, 0])
+    #expect(render_peak_and_reset(s) == 0)
+}
+
+@Test func meterScaleRisesImmediatelyAndFadesToSilence() {
+    #expect(abs(MeterScale.level(0.1, previous: 0) - 2.0 / 3) < 0.0001)
+    #expect(MeterScale.level(2, previous: 0) == 1)
+    #expect(MeterScale.level(0, previous: 1) == 0.95)
+    #expect(MeterScale.level(0.0001, previous: 0.02) == 0)
+    #expect(MeterScale.level(.nan, previous: 0) == 0)
 }

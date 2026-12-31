@@ -14,7 +14,10 @@ void render_destroy(RenderState *s);
 /// Glide towards `gain` (0...1). `ms` is roughly the time to get there.
 void render_set_gain(RenderState *s, float gain, float ms);
 unsigned long long render_callbacks(const RenderState *s);
-float render_input_peak_and_reset(RenderState *s);
+/// Largest absolute sample since the previous read, after gain for rendered apps.
+float render_peak_and_reset(RenderState *s);
+/// Read-only tap for apps whose audio goes straight to macOS.
+OSStatus meter_ioproc(APP_IOPROC_ARGS);
 
 /// Plays the tap (the last input stream of the aggregate device) at the current gain.
 OSStatus render_ioproc(APP_IOPROC_ARGS);

@@ -21,7 +21,7 @@ enum Probe {
         var devs = [def]
         if let b = HAL.devices().first(where: { HAL.transport($0) == kAudioDeviceTransportTypeBuiltIn && HAL.uid($0)?.contains("Speaker") == true }), b != def { devs.append(b) }
         let only = CommandLine.arguments.last
-        if only == "start" { startup(def) } else if only == "short" { short(def) } else if only == "restore" { restore(def) } else if only == "call" { calls(def) } else if only == "switch" { switching(def) } else if only == "latency" { for d in devs { latency(d) } } else {
+        if CommandLine.arguments.contains("soak") { soak(minutes: Double(only ?? "") ?? 120, report: report) } else if only == "recover" { recover(def) } else if only == "start" { startup(def) } else if only == "short" { short(def) } else if only == "restore" { restore(def) } else if only == "call" { calls(def) } else if only == "switch" { switching(def) } else if only == "latency" { for d in devs { latency(d) } } else {
             if only != "lifecycle" { for d in devs { device(d) } }
             lifecycle(def)
             short(def)
@@ -131,7 +131,7 @@ enum Probe {
                     } else {
                         result += String(format: " | gain %.2f dB, glitches source %d ours %d | ", db(rms(b[...])) - db(rms(a[...])), glitches(a[...], rate: rate), glitches(b[...], rate: rate)) + dev.timing
                     }
-                    dev.stop()
+                    try dev.stop()
                 } catch { result += " \(error)" }
             }
             log(result)
@@ -280,6 +280,92 @@ enum Probe {
             log("round \(round): " + marks.joined(separator: ", ") + " | " + mixer.path(toneApp))
             log("  dB per 100 ms: " + stride(from: 0, to: b.count - step, by: step).map { String(format: "%.0f", db(rms(b[$0..<($0 + step)])) - db(rms(a[$0..<($0 + step)]))) }.joined(separator: " "))
         }
+    }
+
+    static func usage() -> (mb: Double, cpu: Double) {
+        var i = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / 4), r = rusage()
+        _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }
+        getrusage(RUSAGE_SELF, &r)
+        func s(_ t: timeval) -> Double { Double(t.tv_sec) + Double(t.tv_usec) / 1e6 }
+        return (Double(i.phys_footprint) / 1_048_576, s(r.ru_utime) + s(r.ru_stime))
+    }
+    /// A long session. Each minute: plain listening (CPU, memory), then 15 s recorded and checked for glitches.
+    /// Only runs muted: it stops within half a second if the output changes or is unmuted, so nobody has to hear it.
+    /// Every fifth minute the app also quits and reopens, goes quiet, and sits through a call.
+    static var tonePID: pid_t = 0
+    static func soak(minutes: Double, report: String) {
+        let first = HAL.defaultOutput()
+        guard HAL.isMuted(first) else { log("SOAK not started: mute the output first"); return }
+        let mixer = Mixer(defaults: nil, only: [toneApp]), end = Date().addingTimeInterval(minutes * 60)
+        mixer.start(); defer { mixer.shutDown() }
+        var uid = "", p: Process?, minute = 0, known = false
+        defer { p?.terminate() }
+        let guardTimer = DispatchSource.makeTimerSource(queue: .global())
+        guardTimer.schedule(deadline: .now(), repeating: 0.5)
+        guardTimer.setEventHandler {
+            guard HAL.defaultOutput() != first || !HAL.isMuted(first) else { return }
+            kill(tonePID, SIGKILL)
+            try? (lines + ["STOPPED: the output changed or was unmuted", "END", ""]).joined(separator: "\n").write(toFile: report, atomically: true, encoding: .utf8)
+            exit(0)
+        }
+        guardTimer.resume(); defer { guardTimer.cancel() }
+        log("SOAK for \(Int(minutes)) min. Per minute: CPU of one core, memory, glitches (source/ours) in 13 s, level, failures so far, path")
+        while Date() < end {
+            minute += 1
+            let d = HAL.defaultOutput(), now = HAL.uid(d) ?? ""
+            if now != uid || p?.isRunning != true {
+                if !uid.isEmpty { log("minute \(minute): output changed or app stopped; restarting the app") }
+                p?.terminate(); p?.waitUntilExit(); uid = now
+                p = tone(uid, 86400, "tone"); tonePID = p?.processIdentifier ?? 0; Thread.sleep(forTimeInterval: 1); mixer.set(toneApp, AppSetting(volume: 0.5)); known = true
+            }
+            if minute % 5 == 0, known {
+                p?.terminate(); p?.waitUntilExit(); Thread.sleep(forTimeInterval: 7)
+                p = tone(uid, 86400, "tone"); tonePID = p?.processIdentifier ?? 0; Thread.sleep(forTimeInterval: 2)
+                mixer.simulateCall("test.call"); Thread.sleep(forTimeInterval: 3); mixer.simulateCall(nil)
+            }
+            Thread.sleep(forTimeInterval: 3)
+            let a = usage(), t = Date()
+            Thread.sleep(forTimeInterval: 25)
+            let b = usage(), cpu = (b.cpu - a.cpu) / Date().timeIntervalSince(t) * 100
+            var heard = "could not record"
+            autoreleasepool {
+                let rate = HAL.rate(d)
+                if let p, let src = HAL.process(pid: p.processIdentifier), let me = HAL.process(pid: getpid()),
+                   let m = try? Monitor(source: Tap.of([src]), me: me, uid: uid, seconds: 15, rate: rate), (try? m.dev.start()) != nil {
+                    _ = Permission.waitFor(18) { recorder_frames(m.rec) >= m.max ? true : nil }
+                    let x = m.channel(0).dropFirst(Int(rate * 2)), y = m.channel(1).dropFirst(Int(rate * 2))
+                    heard = String(format: "glitches %d/%d, level %.2f dB", glitches(x, rate: rate), glitches(y, rate: rate), db(rms(y)) - db(rms(x)))
+                }
+            }
+            let c = mixer.path(toneApp).components(separatedBy: "capture callbacks").last ?? ""
+            log(String(format: "%3d: cpu %.1f%%, %.1f MB, ", minute, cpu, b.mb) + heard + ", failures \(mixer.failures), callbacks" + c)
+            try? lines.joined(separator: "\n").write(toFile: report + ".progress", atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// Things going wrong: the output disappears, or audio freezes. The app must never crash or stay silent.
+    static func recover(_ d: AudioObjectID) {
+        guard let uid = HAL.uid(d) else { return }
+        log("\nRECOVERY")
+        let p = tone(uid, 25, "tone"); defer { p.terminate(); p.waitUntilExit() }
+        guard let src = Permission.waitFor(2, { HAL.process(pid: p.processIdentifier) }) else { return }
+        var refused = 0
+        for i in 0..<200 where (try? AppSession(processes: [src], bundleIDs: [], output: "missing", gain: 0.25, live: i % 2 == 0)) == nil { refused += 1 }
+        log("output missing while starting: refused \(refused) of 200, no crash")
+        if let s = try? AppSession(processes: [src], bundleIDs: [], output: uid, gain: 0.25, live: true) {
+            log("output missing while moving: \((try? s.move(to: "missing")) == nil ? "reported" : "NOT reported")")
+        }
+        let mixer = Mixer(defaults: nil, only: [toneApp])
+        mixer.start(); defer { mixer.shutDown() }
+        Thread.sleep(forTimeInterval: 1)
+        mixer.set(toneApp, AppSetting(volume: 0.5))
+        Thread.sleep(forTimeInterval: 5)
+        log("healthy for 5 s: running \(mixer.inspect(toneApp).running), rebuilt \(mixer.failures) times")
+        mixer.freezeForTest(toneApp)
+        let t = Date()
+        let noticed = Permission.waitFor(8) { mixer.failures > 0 ? Date().timeIntervalSince(t) : nil }
+        let back = Permission.waitFor(6) { mixer.inspect(toneApp).running ? Date().timeIntervalSince(t) : nil }
+        log("audio frozen: noticed after \(noticed.map { String(format: "%.1f s", $0) } ?? "NEVER"), adjusted again after \(noticed == nil ? "-" : back.map { String(format: "%.1f s", $0) } ?? "NEVER")")
     }
 
     /// The whole mixer: launch, idle release, recording side effects.

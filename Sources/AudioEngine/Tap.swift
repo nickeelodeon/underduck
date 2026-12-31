@@ -36,7 +36,7 @@ public final class Tap {
 protocol Playback: AnyObject {
     var running: Bool { get }
     func start() throws
-    func stop()
+    func stop() throws
 }
 
 /// A private aggregate device: one real output plus taps as its input.
@@ -45,18 +45,22 @@ public final class TapDevice: Playback {
     private var proc: AudioDeviceIOProcID?
     public private(set) var running = false
 
-    public init(output uid: String, taps: [Tap], drift: Bool = true, frames: UInt32? = nil) throws {
-        let desc: [String: Any] = [
+    public init(output uid: String?, taps: [Tap], drift: Bool = true, frames: UInt32? = nil) throws {
+        var desc: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Underduck",
             kAudioAggregateDeviceUIDKey: UUID().uuidString,
-            kAudioAggregateDeviceMainSubDeviceKey: uid,
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceIsStackedKey: false,
-            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: uid]],
             kAudioAggregateDeviceTapListKey: taps.map {
                 [kAudioSubTapUIDKey: $0.description.uuid.uuidString, kAudioSubTapDriftCompensationKey: drift] as [String: Any]
             },
         ]
+        if let uid {
+            desc[kAudioAggregateDeviceMainSubDeviceKey] = uid
+            desc[kAudioAggregateDeviceSubDeviceListKey] = [[kAudioSubDeviceUIDKey: uid]]
+        } else {
+            desc[kAudioAggregateDeviceTapAutoStartKey] = true
+        }
         var d = AudioObjectID(0)
         try check(AudioHardwareCreateAggregateDevice(desc as CFDictionary, &d), "Creating the audio device")
         id = d
@@ -128,13 +132,15 @@ public final class SplitDevice: Playback {
         running = true
     }
     /// Lets go of the output and arms capture for the next sound.
-    public func stop() {
+    public func stop() throws {
         guard running else { return }
         AudioDeviceStop(output, outProc); running = false
         AudioDeviceStop(capture, inProc)
         pipe_reset(pipe)
-        AudioDeviceStart(capture, inProc)
+        // If this fails the app would stay muted with nobody listening, so the caller has to know.
+        try check(AudioDeviceStart(capture, inProc), "Arming capture")
     }
+    func freezeForTest() { AudioDeviceStop(output, outProc) }
     public var timing: String { "capture [\(HAL.timing(capture)) rate \(HAL.rate(capture))] fill \(pipe_fill(pipe)) capture callbacks \(pipe_captured(pipe)) underruns \(pipe_underruns(pipe)) skips \(pipe_skips(pipe))" }
     deinit {
         if running { AudioDeviceStop(output, outProc) }
@@ -148,6 +154,7 @@ public final class SplitDevice: Playback {
 
 /// Takes over one app's sound and plays it back quieter.
 public final class AppSession {
+    func takePeak() -> Float { render_peak_and_reset(render) }
     public let tap: Tap
     public private(set) var members: Set<AudioObjectID>
     private let render: OpaquePointer
@@ -164,7 +171,8 @@ public final class AppSession {
         // Not live: mute outright, so nothing gets out at full volume before we are up and running.
         tap = try Tap(Tap.of(processes, bundleIDs: bundleIDs), mute: live ? .mutedWhenTapped : .muted)
         render = render_create(id.map(HAL.rate) ?? 48000, live ? 1 : gain)
-        do { device = try Self.makeDevice(tap, output, render) } catch { render_destroy(render); throw error }
+        // If anything below throws, deinit runs and cleans up.
+        device = try Self.makeDevice(tap, output, render)
         if live {
             try start()
             render_set_gain(render, gain, 40)
@@ -174,6 +182,8 @@ public final class AppSession {
     private static func makeDevice(_ tap: Tap, _ output: String, _ render: OpaquePointer) throws -> Playback {
         // 128 + 128 frames measured about 52 ms on both AirPods and built-in speakers, against 205 ms / 66 ms combined.
         if let d = try? SplitDevice(output: output, tap: tap, render: render, cushion: 128, frames: 128) { return d }
+        // macOS will happily build a device around an output that is gone, and the app would play into nothing.
+        guard HAL.devices().contains(where: { HAL.uid($0) == output }) else { throw AudioError(what: "Finding the output", status: kAudioHardwareBadDeviceError) }
         // Different sample rates (e.g. AirPods in call mode): let macOS convert, at the cost of more delay.
         let d = try TapDevice(output: output, taps: [tap])
         try d.attach(render_ioproc, UnsafeMutableRawPointer(render))
@@ -188,8 +198,13 @@ public final class AppSession {
     }
     public var captureCallbacks: UInt64 { (device as? SplitDevice).map { pipe_captured($0.pipe) } ?? 0 }
     public var path: String { (device as? SplitDevice).map { "split, \($0.timing)" } ?? "combined" }
-    public func start() throws { try device?.start(); stalledChecks = 0 }
-    public func stop() { device?.stop() }
+    public func start() throws {
+        guard !running else { return }
+        try device?.start(); stalledChecks = 0
+    }
+    public func stop() throws { try device?.stop() }
+    /// For tests: stop the audio behind the session's back, as a misbehaving device would.
+    func freezeForTest() { (device as? SplitDevice)?.freezeForTest() }
     public func setGain(_ g: Float, ms: Float) {
         guard g != gain else { return }
         gain = g
@@ -197,11 +212,11 @@ public final class AppSession {
     }
     public func setMembers(_ p: Set<AudioObjectID>, bundleIDs: [String]) {
         guard p != members else { return }
-        members = p
-        tap.update {
+        let ok = tap.update {
             $0.__processes = p.map { NSNumber(value: $0) }
             if #available(macOS 26.0, *) { $0.bundleIDs = bundleIDs }
         }
+        if ok { members = p }   // otherwise try again on the next update
     }
     /// Move to another output. The app stays muted throughout, so nothing leaks.
     public func move(to output: String) throws {
@@ -215,6 +230,26 @@ public final class AppSession {
         let n = render_callbacks(render), split = device as? SplitDevice, c = split.map { pipe_captured($0.pipe) } ?? 0
         defer { lastCallbacks = n; lastCaptured = c }
         stalledChecks = running && (n == lastCallbacks || (split != nil && c == lastCaptured)) ? stalledChecks + 1 : 0
-        return stalledChecks >= 2
+        return stalledChecks >= 3
     }
+}
+
+/// A private input-only aggregate. Never mute the source or start an output for a meter.
+final class MeterTap {
+    let members: Set<AudioObjectID>
+    private let tap: Tap
+    private let state: OpaquePointer
+    private var device: TapDevice?
+
+    init(_ processes: Set<AudioObjectID>) throws {
+        members = processes
+        tap = try Tap(Tap.of(Array(processes)), mute: .unmuted)
+        state = render_create(48000, 1)
+        device = try TapDevice(output: nil, taps: [tap], drift: false)
+        try device?.attach(meter_ioproc, UnsafeMutableRawPointer(state))
+        try device?.start()
+    }
+
+    func takePeak() -> Float { render_peak_and_reset(state) }
+    deinit { device = nil; render_destroy(state) }
 }

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Underduck help: installing, fixing problems and questions</title>
+<meta name="description" content="How to install Underduck, what to do when something goes wrong, and answers to common questions.">
+<meta name="theme-color" content="#9cc3ff">
+{{share}}
+<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="style.css">
+</head>
+<body id="top" class="log help">
+<a class="skip" href="#main">Skip to content</a>
+{{header}}
+<div class="shore">
+  {{scenery}}
+<div class="title"><h1>How can we help?</h1>
+  <search hidden>
+    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+    <input type="search" aria-label="Search help" placeholder="Search help…" enterkeyhint="search" autocomplete="off" aria-keyshortcuts="Meta+k Control+k">
+    <kbd aria-hidden="true">⌘ K</kbd>
+    <button type="button" aria-label="Clear search" hidden>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
+    </button>
+  </search>
+  <div class="quick-links">
+    <span>Quick links</span>
+    <a href="#open-anyway">Open Anyway</a>
+    <a href="#audio-access">Audio access</a>
+    <a href="#calls">Calls</a>
+  </div>
+</div>
+<div class="float" aria-hidden="true">{{duck}}</div>
+{{waves}}</div>
+<main id="main">
+<nav class="topics" aria-label="Help topics">
+  <a href="#install"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></svg>Installation</a>
+  <a href="#problems"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h4m6 0h8M3 16h9m6 0h3"/><circle cx="10" cy="8" r="3"/><circle cx="15" cy="16" r="3"/></svg>Troubleshooting</a>
+  <a href="#questions"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 21v-5a8 8 0 0 1 6-13h4a8 8 0 0 1 0 16H8zM10 9a2 2 0 1 1 3 1.7L12 12m0 3h.01"/></svg>FAQs</a>
+</nav>
+<div class="guides">
+<div class="results-bar"><p role="status"></p><button type="button" hidden>Show all</button></div>
+
+<section id="install">
+<h2>Installation</h2>
+<div class="steps">
+<p>Requires {{requires}}</p>
+<p class="illustration-note">These illustrations show what to look for. The wording may vary by macOS version.</p>
+<ol role="list">
+  <li><div><h3>Move Underduck to Applications</h3>{{getIt}} Unzip the download, then drag Underduck into the Applications folder in Finder.</div>{{move}}</li>
+  <li><div><h3>Open the app once</h3>Double-click Underduck in Applications. macOS will block it because it isn’t signed with a paid Apple developer account and Apple hasn’t checked it. Click <b>Done</b>.</div>{{blocked}}</li>
+  <li><div><h3>Allow Underduck to open</h3>Only continue if you trust the download. In <b>System Settings</b>, go to <b>Privacy &amp; Security</b> and scroll to <b>Security</b>. Click <b>Open</b> if shown, then <b>Open Anyway</b>. Confirm with your Mac password. <a href="#open-anyway">Can’t find the button?</a></div>{{security}}</li>
+  <li><div><h3>Allow audio access</h3>When macOS asks about recording audio, allow it. Underduck uses this access to change app volume without saving your sound. You can review it in <b>Privacy &amp; Security</b> under <b>Screen &amp; System Audio Recording</b>.</div>{{audio}}</li>
+  <li><div><h3>Adjust your first app</h3>Play something, then click the duck in the menu bar. Drag the slider next to the app to change its volume.</div>{{mixer}}</li>
+</ol>
+<a class="all-steps" href="#install">See all five installation steps</a>
+</div>
+<details id="updating"><summary><span>Updating</span></summary>
+  <p>There are no automatic updates yet. Quit Underduck, replace it in Applications with the new version, and go through steps 2 to 4 again. Your saved levels stay.</p>
+</details>
+<details id="uninstall"><summary><span>Removing it</span></summary>
+  <p>Turn off <b>Open at login</b> in Underduck’s settings if you use it, click <b>Quit</b>, then move the app to the Trash. Every app goes back to its normal volume as soon as you quit.</p>
+</details>
+</section>
+
+<section id="problems">
+<h2>Troubleshooting</h2>
+<details id="open-anyway"><summary><span>There’s no Open Anyway button</span></summary>
+  <p>It only shows for about an hour after macOS blocks the app. Try to open Underduck again, then look again.</p>
+</details>
+<details id="audio-access"><summary><span>It says it needs audio access, but it’s already on</span></summary>
+  <p>This can happen after an update. In <b>System Settings</b>, go to <b>Privacy &amp; Security</b>, then <b>Screen &amp; System Audio Recording</b>. Turn Underduck off and on again, then click <b>Check Again</b> in Underduck. If that doesn’t help, quit it and open it again.</p>
+</details>
+<details id="missing-app"><summary><span>An app isn’t in the list</span></summary>
+  <p>Apps appear once they play sound or use the microphone. Start playing something and look again.</p>
+</details>
+<details id="calls"><summary><span>My music didn’t get quieter during a call</span></summary>
+  <p>Check that <b>Lower other apps during calls</b> is on in settings. Underduck looks for Zoom, Discord, Teams, Slack, FaceTime, WhatsApp, Telegram, Signal, Webex and Skype, and for calls in Chrome, Safari, Firefox, Arc, Dia, Edge and Brave. A browser has to be using your microphone and playing sound. We’ve only tested this with simulated calls so far, so please tell us if a real one doesn’t work.</p>
+</details>
+<details id="echo"><summary><span>People hear an app twice when I share or record my screen</span></summary>
+  <p>Your Mac hands the recorder the app’s own sound and Underduck’s quieter copy. Until we fix this, share a single window instead of your whole screen, or set your apps to 100% while you share. During a call, click <b>Restore</b> too.</p>
+</details>
+<details id="late-start"><summary><span>An app’s sound starts a little late</span></summary>
+  <p>After a quiet spell, headphones can take up to a third of a second to wake. Nothing is cut off. {{lateNote}}</p>
+</details>
+<details id="report"><summary><span>Something else sounds wrong</span></summary>
+  <p>Quit Underduck. macOS takes over again straight away, so you’ll know whether Underduck was the cause.{{report}}</p>
+</details>
+</section>
+
+<section id="questions">
+<h2>Frequently asked questions</h2>
+<details id="privacy"><summary><span>Does it record or send my sound anywhere?</span></summary>
+  <p>No. macOS calls it audio recording because Underduck has to receive an app’s sound to play it back quieter. It isn’t saved, and Underduck doesn’t connect to the internet. <a href="privacy.html">How Underduck handles your data</a></p>
+</details>
+<details id="recording-dot"><summary><span>Why might I see a recording dot in the menu bar?</span></summary>
+  <p>macOS can show one whenever an app receives sound from another app. Underduck can’t hide it.</p>
+</details>
+<details id="delay"><summary><span>Does it add a delay?</span></summary>
+  <p>About 53 thousandths of a second in our tests, on AirPods and on built-in speakers. At 100%, macOS plays the app directly, even when the meter is visible.</p>
+</details>
+<details id="keyboard"><summary><span>Can I use the keyboard?</span></summary>
+  <p>{{keyboard}}</p>
+</details>
+<details id="saved-levels"><summary><span>Why does my Mac remember different levels?</span></summary>
+  <p>Underduck saves levels for each output, so your headphones and speakers can differ.</p>
+</details>
+<details id="boost"><summary><span>Can it boost quiet apps, change bass and treble, or send apps to different speakers?</span></summary>
+  <p>No. It only turns apps down.</p>
+</details>
+</section>
+</div>
+</main>
+<script src="help.js"></script>
+{{footer}}
+</body></html>

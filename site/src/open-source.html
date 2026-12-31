@@ -1,0 +1,27 @@
+<section class="open-source" id="open-source" aria-labelledby="source-heading">
+  <div class="source-copy">
+    <h2 id="source-heading">Free and open source.</h2>
+    <p>Underduck is written in Swift and released under the <a href="{{repository}}/blob/main/LICENSE">MIT&nbsp;license</a>. You can read the code, build your own copy or change how it works.</p>
+    <div class="source-actions">
+      <a class="button" href="{{repository}}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-14-4 18"/></svg>View on GitHub</a>
+      <a href="{{repository}}/issues">Report an issue ↗</a>
+    </div>
+  </div>
+  <figure class="source-window">
+    <div class="source-title">
+      <span class="traffic" aria-hidden="true"><i></i><i></i><i></i></span>
+      <a href="{{repository}}/blob/main/Sources/MixerCore/MixerCore.swift#L111-L115">MixerCore.swift ↗</a>
+      <span>Swift</span>
+    </div>
+    <pre><code><span class="token">if</span> s.muted { <span class="token">return</span> <span class="number">0</span> }
+
+<span class="token">let</span> v = s.volume * (
+    ducked
+      ? <span class="function">min</span>(<span class="function">max</span>(duckLevel, <span class="number">0</span>), <span class="number">1</span>)
+      : <span class="number">1</span>
+)
+
+<span class="token">return</span> <span class="function">Float</span>(v * v)</code></pre>
+    <figcaption>How Underduck lowers an app’s volume during a call.</figcaption>
+  </figure>
+</section>

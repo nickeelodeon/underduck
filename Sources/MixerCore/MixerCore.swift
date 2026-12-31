@@ -47,11 +47,33 @@ public struct CallDetector: Sendable {
             if now - lastSeen < endDelay { return c }
             caller = nil
         }
-        guard let a = apps.first(where: starts) else { candidate = nil; return nil }
+        // Stay with the app we are already timing: the list comes in no particular order.
+        guard let a = apps.first(where: { $0.id == candidate?.id && starts($0) }) ?? apps.first(where: starts) else { candidate = nil; return nil }
         if candidate?.id != a.id { candidate = (a.id, now) }
         if now - candidate!.since >= startDelay { caller = a.id; candidate = nil; lastSeen = now }
         return caller
     }
+}
+
+/// When to try an app again after its audio failed. Waits longer each time, so a broken device doesn't
+/// make the app jump between loud and quiet.
+public struct RetryPlan: Sendable {
+    public static let longestWait = 60.0
+    /// Working for this long means the problem is over.
+    public static let healthyAfter = 60.0
+    private var failures: [String: (count: Int, at: TimeInterval)] = [:]
+    public init() {}
+
+    public mutating func failed(_ id: String, now: TimeInterval) {
+        let before = failures[id].map { now - $0.at < Self.wait($0.count) + Self.healthyAfter ? $0.count : 0 } ?? 0
+        failures[id] = (before + 1, now)
+    }
+    public func canTry(_ id: String, now: TimeInterval) -> Bool {
+        failures[id].map { now - $0.at >= Self.wait($0.count) } ?? true
+    }
+    public mutating func forget(_ id: String) { failures[id] = nil }
+    public mutating func forgetAll() { failures = [:] }
+    static func wait(_ count: Int) -> Double { min(pow(2, Double(min(count, 10))), longestWait) }   // 2, 4, 8 … 60 s
 }
 
 public struct AppSetting: Codable, Equatable, Sendable {
@@ -75,6 +97,15 @@ public struct SettingsBook: Codable, Equatable, Sendable {
     public func apps(on device: String) -> [String] { Array((entries[device] ?? [:]).keys) }
 }
 
+/// Underduck must never process its own sound: it would mute everything it plays. This can come up when two copies
+/// are open, because each sees the other, and taps by bundle ID cover every copy.
+public struct SelfFilter: Sendable {
+    private let own: String?
+    public init(own: String?) { self.own = own }
+    public func isSelf(_ bundle: String) -> Bool { own != nil && bundle == own }
+    public func others(_ bundles: Set<String>) -> Set<String> { bundles.filter { !isSelf($0) } }
+}
+
 public enum GainPolicy {
     /// Slider position to linear gain. Squared, because hearing is roughly logarithmic.
     public static func gain(_ s: AppSetting, ducked: Bool, duckLevel: Double) -> Float {
@@ -86,6 +117,14 @@ public enum GainPolicy {
     public static func heard(_ s: AppSetting, ducked: Bool, duckLevel: Double) -> Double {
         Double(gain(s, ducked: ducked, duckLevel: duckLevel)).squareRoot()
     }
-    /// At full volume we stay out of the audio path completely: no delay, no capture, nothing to break.
+    /// At full volume we stay out of the audio path completely: metering can observe it without rerouting playback.
     public static func needsTap(_ gain: Float) -> Bool { gain < 0.9999 }
+}
+
+/// Peak meter, -60 dBFS to full scale. Rise immediately and fall by 3 dB per 50 ms tick.
+public enum MeterScale {
+    public static func level(_ peak: Float, previous: Double) -> Double {
+        let measured = peak > 0 && peak.isFinite ? 1 + log10(Double(peak)) / 3 : 0
+        return min(1, max(0, measured, previous - 0.05))
+    }
 }

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy — Underduck</title>
+<meta name="description" content="How Underduck handles audio, detects calls and remembers your settings, and what this website stores in your browser.">
+<meta name="theme-color" content="#9cc3ff">
+{{share}}
+<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="style.css">
+</head>
+<body id="top" class="log privacy">
+<a class="skip" href="#main">Skip to content</a>
+{{header}}
+<div class="shore">
+  {{scenery}}
+  <div class="title"><h1>Privacy</h1><p>Your audio stays on your Mac.</p></div>
+  <div class="float" aria-hidden="true">{{duck}}</div>
+  {{waves}}
+</div>
+<main id="main">
+  <section class="audio-route">
+    <div>
+      <h2>Where your sound goes</h2>
+      <p>When you turn an app down, Underduck receives its audio, adjusts the volume in memory and plays it through your selected output. It never saves a recording or sends audio anywhere. The Mac app works offline and doesn’t connect to the internet.</p>
+    </div>
+    <figure>
+      <div class="route-art" aria-hidden="true">
+        <span><svg viewBox="0 0 40 40"><path d="M15 28V11l16-4v17"/><ellipse cx="11" cy="29" rx="4" ry="3"/><ellipse cx="27" cy="25" rx="4" ry="3"/></svg>App</span>
+        <i></i>
+        <span><img src="icon.svg" width="80" height="80" alt="">Underduck</span>
+        <i></i>
+        <span><svg viewBox="0 0 40 40"><path d="M6 25v-5a14 14 0 0 1 28 0v5"/><rect x="6" y="21" width="8" height="12" rx="3"/><rect x="26" y="21" width="8" height="12" rx="3"/></svg>Output</span>
+      </div>
+      <figcaption><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>Processed on your Mac</figcaption>
+    </figure>
+  </section>
+  <section>
+    <h2>On your Mac</h2>
+    <div>
+      <h3>Why macOS asks about recording</h3>
+      <p>macOS treats receiving sound from another app as recording. You may see a recording indicator while Underduck adjusts volume or displays live meters. Even at 100%, Underduck temporarily reads the app’s audio to measure peaks while the mixer is visible. Playback stays with macOS at full volume. Underduck doesn’t capture your screen.</p>
+      <p>To review or turn off access, open <b>System Settings → Privacy &amp; Security → Screen &amp; System Audio Recording</b>. Without audio access, Underduck can’t adjust app volumes. <a href="help.html#audio-access">Troubleshoot audio access</a></p>
+      <h3>How call detection works</h3>
+      <p>Underduck checks which apps are using audio input and output. For example, it checks whether a supported browser is using the microphone and playing sound. It doesn’t listen to your words to detect a call. You can turn off <b>Lower other apps during calls</b> in Underduck’s settings.</p>
+      <h3>What Underduck remembers</h3>
+      <p>Underduck stores app names and identifiers in your Mac’s preferences so it can recognize apps again. It saves volume and mute settings by app and output device, plus whether to lower other apps during calls and by how much.</p>
+      <h3>When you share your screen</h3>
+      <p>A separate recording or screen-sharing app can still pick up an app’s original sound, even if you mute it in Underduck. If you need to keep audio out of a recording, check the recording app’s audio settings. <a href="help.html#echo">Read about screen sharing</a></p>
+    </div>
+  </section>
+  <section>
+    <h2>On this website</h2>
+    <div>
+      <h3>The demo and Help search</h3>
+      <p>The demo generates sound in your browser when you press Play sound. It doesn’t use your microphone or access other apps. Help searches run in your browser, too. The site doesn’t send your search terms to a server.</p>
+      <h3>Browser preferences</h3>
+      <p>The site uses local storage to remember your appearance choice and whether you paused the scenery. Clear this site’s data in your browser to reset both. This won’t affect the Mac app.</p>
+      <h3>Hosting and downloads</h3>
+      <p>Vercel hosts this site. GitHub hosts the app download, source code and issue tracker. Your browser connects to those services when you visit the site or follow those links. If you post a public issue, leave out private information.</p>
+      <p><a href="https://vercel.com/legal/privacy-notice">Vercel’s privacy notice</a> · <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub’s privacy statement</a></p>
+    </div>
+  </section>
+</main>
+{{footer}}
+</body></html>
