@@ -152,6 +152,7 @@ import SwiftUI
             }
         }
     }
+    let updates: Updates
     let meters = MeterLevels()
     private var metering = false
     func setMetering(_ enabled: Bool) {
@@ -161,6 +162,7 @@ import SwiftUI
         if !enabled { meters.values = [:] }
     }
     init(preview: MixerSnapshot, access: Permission.Access = .ok) {
+        updates = Updates(preview: true)
         self.preview = true; snap = preview; self.access = access
         for row in preview.rows where row.playing {
             let gain = GainPolicy.gain(row.setting, ducked: row.ducked, duckLevel: level)
@@ -168,6 +170,7 @@ import SwiftUI
         }
     }
     init() {
+        updates = Updates(preview: false)
         preview = false
         appearance = MixerAppearance.load()
         mixer.onLevels = { [weak self] values in

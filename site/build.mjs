@@ -1,5 +1,6 @@
-// Builds the website into site/dist from site/src and docs/CHANGELOG.md. No dependencies: node site/build.mjs
+// Builds the website into site/dist from site/src and CHANGELOG.md. No dependencies: node site/build.mjs
 import { readFileSync as read, writeFileSync as write, mkdirSync, rmSync, cpSync } from 'node:fs'
+import { checkFeed, updateKey } from './appcast.mjs'
 import { installArt } from './install-art.mjs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,7 +15,7 @@ export function parse(text) {
   const out = []
   let entry, group
   text.split('\n').forEach((line, i) => {
-    const bad = why => { throw new Error(`docs/CHANGELOG.md line ${i + 1}: ${why}`) }
+    const bad = why => { throw new Error(`CHANGELOG.md line ${i + 1}: ${why}`) }
     if (line.startsWith('## ')) {
       const m = line.match(/^## (?:(Unreleased)|(\d+\.\d+\.\d+) - (\d{4}-\d\d-\d\d))$/) ?? bad('expected "## Unreleased" or "## 1.2.3 - 2026-01-31"')
       if (m[3] && Number.isNaN(Date.parse(m[3]))) bad('not a real date')
@@ -30,8 +31,8 @@ export function parse(text) {
     else bad('expected a point starting with "- "')
   })
   const dates = out.filter(e => e.date).map(e => e.date)
-  if (dates.some((d, i) => i && d > dates[i - 1])) throw new Error('docs/CHANGELOG.md: versions should be newest first')
-  if (!dates.length) throw new Error('docs/CHANGELOG.md has no finished versions')
+  if (dates.some((d, i) => i && d > dates[i - 1])) throw new Error('CHANGELOG.md: versions should be newest first')
+  if (!dates.length) throw new Error('CHANGELOG.md has no finished versions')
   return out
 }
 
@@ -158,5 +159,8 @@ write(join(dist, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${site.url}/s
 write(join(dist, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${
   pages.map(f => `<url><loc>${address(f)}</loc></url>`).join('\n')}\n</urlset>\n`)
 for (const f of ['style.css', 'demo.js', 'help.js', 'appearance.js', 'fonts', 'share.png']) cpSync(join(src, f), join(dist, f), { recursive: true })
+const feed = read(join(here, 'appcast.xml'))
+checkFeed(feed, updateKey, JSON.parse(read(join(here, 'site.json'), 'utf8')).download)
+write(join(dist, 'appcast.xml'), feed)
 cpSync(join(here, '..', 'assets', 'icon.svg'), join(dist, 'icon.svg'))
 console.log(`Built site/dist: latest version ${latest.version}, ${log.length} changelog entries`)

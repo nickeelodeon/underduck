@@ -392,6 +392,7 @@ private struct SettingsPage: View {
             Warning("macOS didn’t allow this. Turn Underduck on under Login Items.")
             Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }.padding(.horizontal, 4)
         }
+        UpdateControls(updates: model.updates)
     }
     private func option(_ title: String, _ on: Binding<Bool>) -> some View {
         Toggle(isOn: on) { Text(title).font(.system(size: 14, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading) }
@@ -420,6 +421,7 @@ private struct Problem: View {
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
             }
+            UpdateControls(updates: model.updates)
         }
         .padding(4)
     }

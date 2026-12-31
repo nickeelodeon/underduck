@@ -11,6 +11,14 @@ How to write an entry:
 
 ## Unreleased
 
+## 0.2.3 - 2026-12-31
+
+Get future updates right from the menu bar.
+
+### Added
+- Underduck checks for updates automatically. In Settings, check now, turn off automatic checks or choose to install signed updates when you quit.
+- If you use 0.2.2 or earlier, you’ll need to replace the app in Applications once more to get the updater. Your saved levels stay in place.
+
 ## 0.2.2 - 2026-12-31
 
 ### Added
