@@ -6,9 +6,9 @@ Like the Windows volume mixer, but for your Mac. Give every app its own volume f
 
 **[Download 0.2.2](https://github.com/nickeelodeon/underduck/releases/download/v0.2.2/Underduck-0.2.2.zip)** · [Website](https://underduck.vercel.app) · [Help](https://underduck.vercel.app/help) · [Privacy](https://underduck.vercel.app/privacy) · [Updates](CHANGELOG.md)
 
-<img src="../assets/underduck-on-mac.png" width="720" alt="Underduck's panel, with a volume level and live meter for Google Chrome at 60% and Spotify at 80%">
+<img src="../assets/underduck-on-mac.png" width="720" alt="Underduck's panel beside the words: A volume slider for every Mac app. Google Chrome is at 60% and Spotify at 80%.">
 
-*Shown with sample apps and levels in the previous beta. The default is now an activity dot.*
+*Shown with sample apps and levels.*
 
 ## What it does
 - **A volume for every app.** Drag along an app's row to turn it down, or click its icon to mute it.
