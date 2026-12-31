@@ -1,11 +1,19 @@
-<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
 --><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
-  <channel>
-    <title>Underduck</title>
-    <sparkle:bundleIdentifier>app.underduck.Underduck</sparkle:bundleIdentifier>
-  </channel>
+    <channel>
+        <title>Underduck</title>
+        <sparkle:bundleIdentifier>app.underduck.Underduck</sparkle:bundleIdentifier>
+        <item>
+            <title>0.2.3</title>
+            <pubDate>Thu, 31 Dec 2026 20:01:43 +0800</pubDate>
+            <sparkle:version>0.2.3</sparkle:version>
+            <sparkle:shortVersionString>0.2.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/nickeelodeon/underduck/releases/download/v0.2.3/Underduck-0.2.3.zip" length="1904344" type="application/octet-stream" sparkle:edSignature="c2JZk//Goejt81YDkpqrlXzJOv24QrI/SJ/OzwtS/9YQNz9C5k0b8wltQpWiwGaDVT1nQeIyROBalo9f1wwbBA=="></enclosure>
+        </item>
+    </channel>
 </rss><!-- sparkle-signatures:
-edSignature: VSWQjCVs6SRWpN4RlQ5Ztqet5k8E4f09lyI8PSrhBkQBUbnczQywbQd4W8wmtvinrZ85VZsykCXvOZMoMydgBA==
-length: 520
+edSignature: yHs0YwafFLZzEr3+8PAKR2RJa2OTk0ut9xgi1lvDixlGgBAVBmgQz+l7TMXjdzLWSaCzEtZDB6kImwBJGYr7Cg==
+length: 1137
 -->
