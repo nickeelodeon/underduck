@@ -44,7 +44,6 @@ struct UpdateControls: View {
         }
         .disabled(!updates.available)
         .toggleStyle(.checkbox)
-        .padding(13).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.primary.opacity(0.07), in: .rect(cornerRadius: 14))
+        .padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -26,7 +26,7 @@ const diagrams = {
   </div>`,
   mixer: `<div class="mini-mixer">
     <div class="mini-bar"><span>Underduck</span>${icon}</div>
-    <div class="mac-window"><div class="mini-level"><span>♫</span>Music<strong>60%</strong></div></div>
+    <div class="mac-window"><div class="mini-level"><span>♫</span><p>Music<strong>60%</strong></p><i></i></div></div>
   </div>`,
 }
 export const installArt = Object.fromEntries(Object.entries(diagrams).map(([name, content]) =>

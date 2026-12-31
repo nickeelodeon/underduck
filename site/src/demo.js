@@ -16,7 +16,8 @@
   for (const a of apps) {
     const r = a.row = document.createElement('div')
     r.className = 'row'
-    r.innerHTML = `<span class="set"></span><span class="now"></span><span class="mark"></span><input type="range" min="0" max="100" aria-label="${a.name} volume"><p>${a.name}<b></b></p>
+    r.style.setProperty('--app', a.color)
+    r.innerHTML = `<span class="track"><span class="set"></span><span class="now"></span><span class="knob"></span></span><input type="range" min="0" max="100" aria-label="${a.name} volume"><p>${a.name}<b></b></p>
       <button type="button" style="background:${a.color}"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${art[a.id]}</svg></button>`
     const input = r.querySelector('input'), hold = on => { r.classList.toggle('held', on); if (a.id === 'music') $('duck').classList.toggle('held', on) }
     input.addEventListener('input', () => { a.vol = input.value / 100; a.muted = false; draw() })
@@ -40,10 +41,11 @@
       const now = heard(a), low = a.muted || now < a.vol - 0.001, q = s => a.row.querySelector(s)
       a.row.hidden = a.id === 'call' && !calling
       a.row.classList.toggle('muted', !!a.muted)
-      q('.now').style.width = now * 100 + '%'
-      q('.set').style.width = low ? a.vol * 100 + '%' : 0
-      q('.mark').hidden = !low
-      q('.mark').style.left = `clamp(12px, calc(${a.vol * 100}% - 3px), calc(100% - 15px))`
+      // The knob stays inside the track, so the color has to stop at its middle.
+      const end = v => v <= 0 ? '0' : v >= 1 ? '100%' : `calc(7px + (100% - 14px) * ${v})`
+      q('.now').style.width = end(now)
+      q('.set').style.width = low ? end(a.vol) : '0'
+      q('.knob').style.left = `calc((100% - 14px) * ${a.vol})`
       q('b').textContent = a.muted ? 'Muted' : Math.round(now * 100) + '%'
       q('input').value = Math.round(a.vol * 100)
       q('input').setAttribute('aria-valuetext', a.muted ? 'Muted' : Math.round(a.vol * 100) + '%' + (low ? `, lowered to ${Math.round(now * 100)}% by the call` : ''))
@@ -127,11 +129,11 @@
   // Levels saved for each output.
   const saved = [['Music', '#d8435b', 'music', 40, 90], ['Browser', '#2450ad', 'web', 55, 100], ['Game', '#7a4fc4', 'game', 25, 60]]
   art.web = '<circle cx="9" cy="9" r="7"/><path d="M2 9h14M9 2c5 4 5 10 0 14M9 2c-5 4-5 10 0 14"/>'
-  $('remembered').innerHTML = saved.map(([name, color, icon]) => `<div class="row"><span class="now"></span><i style="background:${color}"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${art[icon]}</svg></i><p>${name}<b></b></p></div>`).join('')
+  $('remembered').innerHTML = saved.map(([name, color, icon]) => `<div class="row" style="--app:${color}"><span class="track"><span class="now"></span><span class="knob"></span></span><i style="background:${color}"><svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${art[icon]}</svg></i><p>${name}<b></b></p></div>`).join('')
   const outputs = [...document.querySelectorAll('[data-out]')]
   const choose = n => {
     outputs.forEach((b, i) => b.setAttribute('aria-pressed', i === n))
-    ;[...$('remembered').children].forEach((r, i) => { const v = saved[i][3 + n] + '%'; r.querySelector('.now').style.width = v; r.querySelector('b').textContent = v })
+    ;[...$('remembered').children].forEach((r, i) => { const v = saved[i][3 + n] / 100; r.querySelector('.now').style.width = v >= 1 ? '100%' : `calc(7px + (100% - 14px) * ${v})`; r.querySelector('.knob').style.left = `calc((100% - 14px) * ${v})`; r.querySelector('b').textContent = saved[i][3 + n] + '%' })
   }
   outputs.forEach((b, i) => b.addEventListener('click', () => choose(i)))
   choose(0)

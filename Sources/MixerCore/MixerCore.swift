@@ -163,3 +163,66 @@ public enum MeterScale {
         return min(1, max(0, measured, previous - 0.05))
     }
 }
+
+/// A plain colour, with the arithmetic needed to keep a slider readable whatever colour it takes.
+public struct Paint: Equatable, Hashable, Sendable {
+    public var red, green, blue: Double
+    public init(_ red: Double, _ green: Double, _ blue: Double) { self.red = red; self.green = green; self.blue = blue }
+
+    /// Brightness as WCAG defines it.
+    public var luminance: Double {
+        func f(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return 0.2126 * f(red) + 0.7152 * f(green) + 0.0722 * f(blue)
+    }
+    public func contrast(_ other: Paint) -> Double {
+        let a = luminance, b = other.luminance
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+    /// The nearest version that stands out from the background: lighter on dark ones, deeper on light ones.
+    public func readable(on back: Paint, atLeast ratio: Double) -> Paint {
+        let up = back.luminance < 0.18
+        for i in 0...50 {
+            let k = Double(i) / 50
+            func f(_ c: Double) -> Double { up ? c + (1 - c) * k : c * (1 - k) }
+            let p = Paint(f(red), f(green), f(blue))
+            if p.contrast(back) >= ratio && (p.luminance > back.luminance) == up { return p }
+        }
+        return up ? Paint(1, 1, 1) : Paint(0, 0, 0)
+    }
+    /// The colour an icon is known by, or nil if it is black, white or grey. Takes RGBA bytes with alpha premultiplied.
+    public static func main(ofIcon rgba: [UInt8]) -> Paint? {
+        var weight = [Double](repeating: 0, count: 24), sum = [(Double, Double, Double)](repeating: (0, 0, 0), count: 24), solid = 0.0
+        for i in stride(from: 0, to: rgba.count - rgba.count % 4, by: 4) {
+            let a = Double(rgba[i + 3]) / 255
+            guard a > 0.5 else { continue }
+            solid += 1
+            let r = min(1, Double(rgba[i]) / 255 / a), g = min(1, Double(rgba[i + 1]) / 255 / a), b = min(1, Double(rgba[i + 2]) / 255 / a)
+            let hi = max(r, g, b), d = hi - min(r, g, b)
+            guard hi > 0.2, d / hi > 0.3 else { continue }
+            let h = hi == r ? ((g - b) / d + 6).truncatingRemainder(dividingBy: 6) : hi == g ? (b - r) / d + 2 : (r - g) / d + 4
+            let n = min(23, Int(h * 4)), w = d
+            weight[n] += w; sum[n].0 += r * w; sum[n].1 += g * w; sum[n].2 += b * w
+        }
+        // Neighbouring hues count together, so a gradient isn't outvoted by a flat detail.
+        func joined(_ n: Int) -> Double { weight[n] + weight[(n + 1) % 24] + weight[(n + 23) % 24] }
+        guard let n = (0..<24).max(by: { joined($0) < joined($1) }), joined(n) > solid * 0.04 else { return nil }
+        let near = [n, (n + 1) % 24, (n + 23) % 24]
+        var r = 0.0, g = 0.0, b = 0.0
+        for i in near { r += sum[i].0; g += sum[i].1; b += sum[i].2 }
+        return Paint(r / joined(n), g / joined(n), b / joined(n))
+    }
+}
+
+/// Where a slider sits in its row, and what a pointer on it means.
+public struct SliderSpan: Sendable {
+    let start: Double, width: Double, edge: Double
+    /// `right` is the space after the slider, and `edge` half its knob. Without a width it fills the row.
+    public init(row: Double, right: Double = 0, width: Double? = nil, edge: Double = 0) {
+        self.width = width ?? row - right; start = row - right - self.width; self.edge = edge
+    }
+    /// Nil if the drag began beside the slider: a click on an app's name shouldn't silence it.
+    public func level(at x: Double, from first: Double) -> Double? {
+        guard first >= start - 8 else { return nil }
+        return min(max((x - start - edge) / max(1, width - 2 * edge), 0), 1)
+    }
+}

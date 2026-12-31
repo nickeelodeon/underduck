@@ -11,6 +11,22 @@ How to write an entry:
 
 ## Unreleased
 
+## 0.3.0 - 2027-01-01
+
+A simpler mixer, in any color you like.
+
+### Added
+- Sliders take their color from each app’s icon. In Settings, under Appearance, you can also pick one of ten colors or mix your own.
+- A short welcome explains why your Mac asks about audio access the first time you open Underduck.
+
+### Changed
+- Sliders are slimmer, with the app’s name and exact level above them. You can still drag anywhere on the row.
+- Apps that aren’t playing are smaller and gray, so the ones you can hear stand out.
+- Settings is now the gear at the top of the mixer, and Quit is at the bottom of Settings.
+- Audio meters start hidden. Turn them on in Settings, under Appearance.
+- Slim replaces the Traditional slider. If you prefer the larger bars, choose Filled under Appearance.
+- If you never changed the old blue, Filled slider or activity dot, you’ll get the new look. Your other appearance choices stay.
+
 ## 0.2.5 - 2026-12-31
 
 A calmer, roomier mixer.

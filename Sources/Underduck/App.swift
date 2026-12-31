@@ -36,11 +36,11 @@ import SwiftUI
         // SwiftUI only describes itself to VoiceOver when an assistive app is present, so say one is.
         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
         let minimal = Model(preview: snap(call: false))
-        minimal.appearance = MixerAppearance(theme: .dark, surface: .solid, meters: .hidden)
+        minimal.appearance = MixerAppearance(theme: .dark, surface: .solid, accent: .graphite)
         let accessible = Model(preview: snap(call: false))
-        accessible.appearance = MixerAppearance(surface: .solid, highContrast: true, slider: .traditional, meters: .mono, size: .large)
+        accessible.appearance = MixerAppearance(surface: .solid, highContrast: true, slider: .filled, meters: .mono, size: .large)
         let compact = Model(preview: snap(call: true))
-        compact.appearance = MixerAppearance(surface: .glass, accent: .custom, slider: .traditional, meters: .colorful, size: .compact)
+        compact.appearance = MixerAppearance(surface: .glass, accent: .custom, slider: .filled, meters: .colorful, size: .compact)
         let states: [(String, Model, Panel.Page, Bool)] = [
             ("minimal", minimal, .mixer, false),
             ("accessible", accessible, .mixer, false), ("compact", compact, .mixer, false),
@@ -51,6 +51,10 @@ import SwiftUI
             ("call-apps", Model(preview: snap(call: false)), .callApps, false),
             ("quiet", Model(preview: { var s = snap(call: false); for i in s.rows.indices { s.rows[i].playing = false }; return s }()), .mixer, false),
             ("contrast", { let m = Model(preview: snap(call: true)); m.appearance = MixerAppearance(highContrast: true); return m }(), .mixer, false),
+            ("welcome", { let m = Model(preview: MixerSnapshot(), access: nil); m.firstRun = true; return m }(), .mixer, false),
+            ("filled", { let m = Model(preview: snap(call: true)); m.appearance = MixerAppearance(slider: .filled); return m }(), .mixer, false),
+            ("large", { let m = Model(preview: snap(call: false)); m.appearance = MixerAppearance(accent: .pink, meters: .dot, size: .large); return m }(), .mixer, false),
+            ("small", { let m = Model(preview: snap(call: true)); m.appearance = MixerAppearance(accent: .orange, size: .compact); return m }(), .mixer, false),
             ("empty", Model(preview: { var s = snap(call: false); s.rows = []; return s }()), .mixer, false),
             ("denied", Model(preview: MixerSnapshot(), access: .denied), .mixer, false),
             ("no-output", Model(preview: MixerSnapshot(), access: .noOutput), .mixer, false),
@@ -65,7 +69,7 @@ import SwiftUI
             NSGraphicsContext.restoreGraphicsState()
             try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/\(name).png"))
         }
-        var spoken = ["KEYBOARD", keyboard(snap(call: false), folder), "\nSCROLLING", scrolling(snap(call: false, muted: true)), "\nCPU, with two apps playing", idle]
+        var spoken = ["SAVED LOOKS", savedLooks(), "\nKEYBOARD", keyboard(snap(call: false), folder), "\nSCROLLING", scrolling(snap(call: false, muted: true)), "\nCPU, with two apps playing", idle]
         for dark in [true, false] {
             for (name, m, page, open) in states {
                 let v = NSHostingView(rootView: Panel(model: m, page: page, outputsOpen: open).background(Color(nsColor: .windowBackgroundColor)))
@@ -82,6 +86,19 @@ import SwiftUI
             }
         }
         try? spoken.joined(separator: "\n").write(toFile: "\(folder)/voiceover.txt", atomically: true, encoding: .utf8)
+    }
+    /// Looks saved by 0.2.5: its defaults move to the new ones, and real choices stay.
+    static func savedLooks() -> String {
+        let old = [("defaults", "Underduck Blue", "Filled", "Activity dot"), ("choices", "Custom", "Traditional", "Colorful")]
+        return old.map { name, accent, slider, meters in
+            let json = #"{"theme":"Dark","surface":"Solid","accent":"\#(accent)","hue":0.2,"highContrast":true,"slider":"\#(slider)","meters":"\#(meters)","size":"Large"}"#
+            guard let look = try? JSONDecoder().decode(MixerAppearance.self, from: Data(json.utf8)),
+                  let again = try? JSONDecoder().decode(MixerAppearance.self, from: JSONEncoder().encode(look)) else { return "  \(name): FAILED" }
+            var blue = look; blue.accent = .blue; blue.slider = .filled; blue.meters = .dot
+            let kept = (try? JSONDecoder().decode(MixerAppearance.self, from: JSONEncoder().encode(blue))) == blue
+            return "  \(name): \(look.theme.rawValue), \(look.surface.rawValue), \(look.accent.rawValue), hue \(look.hue), contrast \(look.highContrast), \(look.slider.rawValue), \(look.meters.rawValue), \(look.size.rawValue). "
+                + (again == look && kept ? "New choices stay." : "NEW CHOICES CHANGE")
+        }.joined(separator: "\n")
     }
     /// The panel should cost nothing while closed. Shows it for a few seconds in the corner of the screen.
     @MainActor static func idleCost(_ s: MixerSnapshot) -> String {
@@ -216,6 +233,8 @@ import SwiftUI
             }
         }
     }
+    /// Nothing has been saved yet, so this is the first time it has been opened.
+    var firstRun = false
     let updates: Updates
     let meters = MeterLevels()
     private var metering = false
@@ -225,7 +244,7 @@ import SwiftUI
         mixer.setMetering(enabled)
         if !enabled { meters.values = [:] }
     }
-    init(preview: MixerSnapshot, access: Permission.Access = .ok) {
+    init(preview: MixerSnapshot, access: Permission.Access? = .ok) {
         updates = Updates(preview: true)
         self.preview = true; snap = preview; self.access = access
         for row in preview.rows where row.playing {
@@ -237,6 +256,7 @@ import SwiftUI
         updates = Updates(preview: false)
         preview = false
         appearance = MixerAppearance.load()
+        firstRun = UserDefaults.standard.object(forKey: "known") == nil
         mixer.onLevels = { [weak self] values in
             MainActor.assumeIsolated {
                 guard let self, self.metering else { return }

@@ -14,7 +14,7 @@ Like the Windows volume mixer, but for your Mac. Give every app its own volume f
 - **A volume for every app.** Drag along an app's row to turn it down, scroll over it, or click its icon to mute it. Scroll over the duck in the menu bar to change your Mac’s volume.
 - **Quieter music during calls.** Other apps drop when a call starts and return to your level when it ends. You choose how far they drop and which apps stay at their normal volume. Restore brings the rest back early.
 - **Levels that follow your headphones.** Underduck remembers each app's level separately for each output, such as AirPods and speakers.
-- **Customizable mixer.** In Settings → Appearance, choose a theme, contrast, size and slider style. Keep the activity dot, switch to live meters or hide both.
+- **Customizable mixer.** In Settings → Appearance, choose a theme, contrast, size and slider style. Sliders match each app's icon, or pick your own color. Turn on an activity dot or live meters if you want them.
 - **Updates itself.** Underduck checks for new versions and can install them for you. Versions before 0.2.3 need replacing by hand once.
 - **Keyboard and VoiceOver.** Arrow keys change the level, Home and End jump to 0% and 100%, and Space or M mutes.
 

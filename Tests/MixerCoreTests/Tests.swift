@@ -357,3 +357,44 @@ private func run(_ s: OpaquePointer, frames: Int, inCh: UInt32 = 2, outCh: UInt3
     #expect(MeterScale.level(0.0001, previous: 0.02) == 0)
     #expect(MeterScale.level(.nan, previous: 0) == 0)
 }
+
+@Test func sliderColoursStayReadable() {
+    let backs = [Paint(0.22, 0.22, 0.22), Paint(0.87, 0.87, 0.87)]
+    for back in backs {
+        for ratio in [3, 4.5] {
+            for r in stride(from: 0.0, through: 1, by: 0.25) { for g in stride(from: 0.0, through: 1, by: 0.25) { for b in stride(from: 0.0, through: 1, by: 0.25) {
+                #expect(Paint(r, g, b).readable(on: back, atLeast: ratio).contrast(back) >= ratio)
+            } } }
+        }
+    }
+    let fine = Paint(0.4, 0.8, 1)
+    #expect(fine.readable(on: backs[0], atLeast: 3) == fine)   // left alone when it already works
+    #expect(abs(Paint(1, 1, 1).contrast(Paint(0, 0, 0)) - 21) < 0.001)
+}
+
+@Test func iconColourIsTheOneItIsKnownBy() {
+    func icon(_ parts: [([UInt8], Int)]) -> [UInt8] { parts.flatMap { p in (0..<p.1).flatMap { _ in p.0 } } }
+    let green: [UInt8] = [30, 215, 96, 255], black: [UInt8] = [0, 0, 0, 255], white: [UInt8] = [255, 255, 255, 255], clear: [UInt8] = [0, 0, 0, 0]
+    let p = Paint.main(ofIcon: icon([(black, 60), (green, 30), (clear, 50)]))!
+    #expect(abs(p.red - 30 / 255.0) < 0.01 && abs(p.green - 215 / 255.0) < 0.01)
+    #expect(Paint.main(ofIcon: icon([(black, 60), (white, 30)])) == nil)
+    #expect(Paint.main(ofIcon: icon([(white, 99), (green, 1)])) == nil)   // a speck doesn't count
+    #expect(Paint.main(ofIcon: icon([(clear, 40)])) == nil)
+    #expect(Paint.main(ofIcon: []) == nil)
+    let red = Paint.main(ofIcon: icon([([250, 20, 30, 255], 20), ([250, 30, 20, 255], 20), (green, 25)]))!
+    #expect(red.red > 0.9)   // both sides of pure red count as one colour
+}
+
+@Test func pointerSetsTheLevelUnderIt() {
+    let whole = SliderSpan(row: 252, edge: 6)
+    #expect(whole.level(at: 126, from: 126) == 0.5)
+    #expect(whole.level(at: 6, from: 6) == 0 && whole.level(at: 246, from: 246) == 1)
+    #expect(whole.level(at: -40, from: 100) == 0 && whole.level(at: 900, from: 100) == 1)
+    let part = SliderSpan(row: 252, right: 48, width: 92, edge: 6)   // from 112 to 204
+    #expect(part.level(at: 158, from: 158) == 0.5)
+    #expect(part.level(at: 20, from: 20) == nil)      // on the name
+    #expect(part.level(at: 158, from: 20) == nil)     // started on the name
+    #expect(part.level(at: 20, from: 158) == 0)       // started on the slider
+    #expect(part.level(at: 230, from: 230) == 1)      // on the number
+    #expect(SliderSpan(row: 0).level(at: 5, from: 5) == 1)
+}

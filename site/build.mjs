@@ -78,6 +78,13 @@ const vars = {
   callApps: released('Choose apps that stay at their normal volume')
     ? '<p>If just one app stays loud, open Settings and check <b>Apps that stay at normal volume</b>. Apps turned on there aren’t lowered.</p>' : '',
   callAppsSaved: released('Choose apps that stay at their normal volume') ? ', and which apps stay at their normal volume' : '',
+  dot: released('Audio meters start hidden')
+    ? '<details id="appearance"><summary><span>How do I see which apps are making sound?</span></summary>\n  <p>Apps that are playing are at the top, with a color. Quiet ones are below, in gray. For more detail, open <b>Settings → Appearance → Audio meters</b> and choose Activity dot, Colorful or Monochrome.</p>\n  <p>A filled dot means Underduck recently detected sound from that app. A hollow dot means it’s quiet. The dot in the mixer is separate from the macOS recording indicator.</p>'
+    : '<details id="appearance"><summary><span>What’s the dot beside the volume percentage?</span></summary>\n  <p>A filled dot means Underduck recently detected sound from that app. A hollow dot means it’s quiet. The percentage shows the volume setting after any automatic lowering during a call.</p>\n  <p>Open <b>Settings → Appearance → Audio meters</b> to switch to Colorful or Monochrome meters, or choose Hidden to show just the percentage. The dot in the mixer is separate from the macOS recording indicator.</p>',
+  quit: released('Quit is at the bottom of Settings') ? 'click <b>Quit Underduck</b> at the bottom of Settings' : 'click <b>Quit</b>',
+  looks: released('Sliders take their color from')
+    ? 'Sliders match each app’s icon, or you can pick a color in <b>Settings → Appearance</b>. You can also change the theme, contrast, slider style and size, or turn on live meters.'
+    : 'Open <b>Settings → Appearance</b> to adjust contrast, colors, slider style and size, or replace the activity dot with a live meter.',
   lateNote: released('back in step with video in about a second')
     ? 'Underduck then catches up in about a second.' : 'Underduck then plays slightly fast until it catches up, which can take around 20 seconds.',
   duck: read(join(src, 'duck.svg'), 'utf8').trim(),
