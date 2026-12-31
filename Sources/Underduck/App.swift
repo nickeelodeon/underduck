@@ -49,6 +49,8 @@ import SwiftUI
             ("listening", Model(preview: snap(call: false)), .mixer, false), ("outputs", Model(preview: snap(call: false, muted: true)), .mixer, true),
             ("call", Model(preview: snap(call: true)), .mixer, false), ("settings", Model(preview: snap(call: false)), .settings, false),
             ("call-apps", Model(preview: snap(call: false)), .callApps, false),
+            ("quiet", Model(preview: { var s = snap(call: false); for i in s.rows.indices { s.rows[i].playing = false }; return s }()), .mixer, false),
+            ("contrast", { let m = Model(preview: snap(call: true)); m.appearance = MixerAppearance(highContrast: true); return m }(), .mixer, false),
             ("empty", Model(preview: { var s = snap(call: false); s.rows = []; return s }()), .mixer, false),
             ("denied", Model(preview: MixerSnapshot(), access: .denied), .mixer, false),
             ("no-output", Model(preview: MixerSnapshot(), access: .noOutput), .mixer, false),
@@ -63,7 +65,7 @@ import SwiftUI
             NSGraphicsContext.restoreGraphicsState()
             try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/\(name).png"))
         }
-        var spoken = ["KEYBOARD", keyboard(snap(call: false)), "\nSCROLLING", scrolling(snap(call: false, muted: true)), "\nCPU, with two apps playing", idle]
+        var spoken = ["KEYBOARD", keyboard(snap(call: false), folder), "\nSCROLLING", scrolling(snap(call: false, muted: true)), "\nCPU, with two apps playing", idle]
         for dark in [true, false] {
             for (name, m, page, open) in states {
                 let v = NSHostingView(rootView: Panel(model: m, page: page, outputsOpen: open).background(Color(nsColor: .windowBackgroundColor)))
@@ -103,7 +105,7 @@ import SwiftUI
         return String(format: "  open %.1f%%, closed %.1f%%", open, closed) + (seen ? "" : " (the screen is off, so open counts as closed)")
     }
     /// Works the panel with key presses alone, in a window of our own.
-    @MainActor static func keyboard(_ s: MixerSnapshot) -> String {
+    @MainActor static func keyboard(_ s: MixerSnapshot, _ folder: String) -> String {
         final class KeyWindow: NSWindow { override var canBecomeKey: Bool { true }; override var isKeyWindow: Bool { true } }
         let m = Model(preview: s), v = NSHostingView(rootView: Panel(model: m))
         let w = KeyWindow(contentRect: NSRect(x: -5000, y: -5000, width: 320, height: v.fittingSize.height), styleMask: .borderless, backing: .buffered, defer: false)
@@ -111,18 +113,33 @@ import SwiftUI
         func press(_ code: UInt16, _ chars: String) {
             for t in [NSEvent.EventType.keyDown, .keyUp] {
                 NSEvent.keyEvent(with: t, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
-                                 characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code).map(w.sendEvent)
+                                 characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code).map {
+                                     NSApp.sendEvent($0)   // for what watches the app's events; it has no active window to pass keys on to
+                                     w.sendEvent($0)
+                                 }
             }
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
         func now() -> String { m.snap.rows.map { "\($0.name) \(Int(($0.setting.volume * 100).rounded()))%\($0.setting.muted ? " muted" : "")" }.joined(separator: ", ") }
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         var out = ["  start: " + now()]
+        // The focus outline should appear with the first key, not when the panel opens, and go away on a click.
+        func picture(_ name: String) {
+            guard let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: r)
+            try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/focus-\(name).png"))
+        }
+        picture("1-opened")
         func arrow(_ c: Int) -> String { String(UnicodeScalar(c)!) }
         for (name, code, chars) in [("Left", 123, arrow(NSLeftArrowFunctionKey)), ("Tab", 48, "\t"), ("Left", 123, arrow(NSLeftArrowFunctionKey)), ("Up", 126, arrow(NSUpArrowFunctionKey)), ("Home", 115, arrow(NSHomeFunctionKey)),
                                     ("End", 119, arrow(NSEndFunctionKey)), ("Space", 49, " "), ("M", 46, "m"), ("Tab", 48, "\t"), ("Left", 123, arrow(NSLeftArrowFunctionKey))] as [(String, UInt16, String)] {
             press(code, chars); out.append("  \(name): " + now())
         }
+        picture("2-key")
+        NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 160, y: 4), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                           windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1).map { NSApp.sendEvent($0) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        picture("3-click")
         w.orderOut(nil)
         return out.joined(separator: "\n")
     }

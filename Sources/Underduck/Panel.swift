@@ -10,6 +10,7 @@ struct Panel: View {
     @State var page = Page.mixer
     @State var outputsOpen = false
     @State private var visible = false
+    @State private var keyboard = false
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.colorSchemeContrast) private var contrast
     private var look: MixerAppearance {
@@ -38,6 +39,8 @@ struct Panel: View {
         .environment(\.mixerAppearance, look)
         .environment(\.colorScheme, look.theme == .system ? systemScheme : look.theme == .dark ? .dark : .light)
         .background(Visibility(visible: $visible))
+        .background(KeyboardWatcher(active: $keyboard)).environment(\.keyboardInUse, keyboard)
+        .onChange(of: visible) { _, shown in if !shown { keyboard = false } }
         .onChange(of: needsMeters) { _, enabled in model.setMetering(enabled) }
         .onDisappear { model.setMetering(false) }
         // These can fix themselves, for example once headphones connect. (Not for denied: checking hides the steps.)
@@ -55,23 +58,31 @@ struct Panel: View {
 
         OutputPicker(model: model, open: $outputsOpen)
         if let o = s.outputProblem { Warning("Couldn’t switch to \(o). Check that it’s connected.") }
-        if let c = s.caller { CallBanner(app: c, model: model) }
-        if playing.isEmpty {
-            Text(quiet.isEmpty ? "Play something and its app will appear here." : "Nothing is playing")
+        if let c = s.caller { CallBanner(app: c, model: model).padding(.bottom, look.size == .compact ? 1 : 4) }
+        if playing.isEmpty && quiet.isEmpty {
+            Text("Play something and its app will appear here.")
                 .foregroundStyle(Color.primary.opacity(look.highContrast ? 1 : 0.8)).padding(.horizontal, 4).padding(.vertical, 6)
         }
-        ForEach(playing) { AppRow(row: $0, model: model) }
+        if !playing.isEmpty { rows(playing) }
         if !quiet.isEmpty {
-            Text("Not playing").fontWeight(.medium).foregroundStyle(Color.primary.opacity(look.highContrast ? 1 : 0.8)).padding(.horizontal, 4).padding(.top, 4)
-                .accessibilityAddTraits(.isHeader)
-            ForEach(quiet) { AppRow(row: $0, model: model) }
+            // One heading is enough: it says "Nothing is playing" when these are the only apps.
+            VStack(alignment: .leading, spacing: 8) {
+                Text(playing.isEmpty ? "Nothing is playing" : "Not playing").fontWeight(.medium)
+                    .foregroundStyle(Color.primary.opacity(look.highContrast ? 1 : 0.8)).padding(.horizontal, 4)
+                    .accessibilityAddTraits(.isHeader)
+                rows(quiet)
+            }
+            .padding(.top, playing.isEmpty ? 0 : 10)
         }
         HStack {
             Button("Settings") { page = .settings }
             Spacer()
             Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
         }
-        .buttonStyle(.plain).foregroundStyle(Color.primary.opacity(look.highContrast ? 1 : 0.8)).padding(.horizontal, 4).padding(.top, 4)
+        .buttonStyle(.plain).foregroundStyle(Color.primary.opacity(look.highContrast ? 1 : 0.8)).padding(.horizontal, 4).padding(.top, 8)
+    }
+    private func rows(_ list: [MixerRow]) -> some View {
+        VStack(spacing: look.size == .compact ? 9 : 12) { ForEach(list) { AppRow(row: $0, model: model) } }
     }
 }
 
@@ -92,12 +103,14 @@ struct Bar: View {
                     if let set { look.tint.opacity(0.1).frame(width: width * set) }
                     look.tint.opacity(look.highContrast ? 0.38 : 0.28).frame(width: width * now)
                 }
-                // Keep a distinct edge below the label, even with a very pale accent.
+                // The fill alone shows the level. High contrast adds a line below, for people who can't see the fill well.
                 let inset: CGFloat = traditional ? 14 : 0
                 let track = width - 2 * inset
                 ZStack(alignment: .leading) {
-                    Capsule().fill(ink.opacity(traditional ? 0.35 : 0.08)).frame(height: traditional ? 4 : 3)
-                    Capsule().fill(look.tint).frame(width: track * now, height: traditional ? 4 : 3)
+                    if traditional || look.highContrast {
+                        Capsule().fill(ink.opacity(traditional ? 0.35 : 0.08)).frame(height: traditional ? 4 : 3)
+                        Capsule().fill(look.tint).frame(width: track * now, height: traditional ? 4 : 3)
+                    }
                     if let set {
                         Capsule().fill(ink).frame(width: 3, height: 8).offset(x: min(max((track - 3) * set, 11), track - 14))
                     }
@@ -106,7 +119,7 @@ struct Bar: View {
                             .frame(width: 11, height: 11).offset(x: track * now - 5.5)
                     }
                 }
-                .frame(width: track, height: traditional ? 4 : 3)
+                .frame(width: track, height: traditional ? 4 : 3, alignment: .leading)
                 .padding(.horizontal, inset).padding(.bottom, traditional ? 8 : 0)
                 .frame(maxHeight: .infinity, alignment: .bottom)
             }
@@ -134,6 +147,7 @@ struct DragToSet: ViewModifier {
     var muted = false, mute: (() -> Void)?
     @State private var scroll = VolumeScroll()
     @FocusState private var focused: Bool
+    @Environment(\.keyboardInUse) private var keyboard
     func body(content: Content) -> some View {
         GeometryReader { g in
             content.contentShape(.rect)
@@ -148,7 +162,7 @@ struct DragToSet: ViewModifier {
             set(scroll.apply(change, to: value, now: ProcessInfo.processInfo.systemUptime))
         })
         .focusable(interactions: .edit).focused($focused).focusEffectDisabled()
-        .overlay { if focused { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2) } }
+        .overlay { if focused && keyboard { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2) } }
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end], phases: [.down, .repeat]) { k in
             switch k.key {
             case .home: set(0)

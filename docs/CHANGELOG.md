@@ -11,6 +11,15 @@ How to write an entry:
 
 ## Unreleased
 
+## 0.2.5 - 2026-12-31
+
+A calmer, roomier mixer.
+
+### Changed
+- Apps in the mixer have more space between them, and the panel says only once that nothing is playing.
+- Filled sliders no longer have a bright line along the bottom. High contrast keeps it.
+- The first app no longer looks selected when you open the panel. The blue outline appears once you use the keyboard.
+
 ## 0.2.4 - 2026-12-31
 
 Change volume with a scroll, and choose which apps calls leave alone.
