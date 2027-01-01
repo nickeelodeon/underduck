@@ -4,7 +4,7 @@
 
 Like the Windows volume mixer, but for your Mac. Give every app its own volume from the menu bar, and have your music get quieter when a call starts. Free, open source, and in beta.
 
-**[Download 0.3.0](https://github.com/nickeelodeon/underduck/releases/download/v0.3.0/Underduck-0.3.0.zip)** · [Website](https://underduck.vercel.app) · [Help](https://underduck.vercel.app/help) · [Privacy](https://underduck.vercel.app/privacy) · [Updates](CHANGELOG.md)
+**[Download 0.4.0](https://github.com/nickeelodeon/underduck/releases/download/v0.4.0/Underduck-0.4.0.zip)** · [Website](https://underduck.vercel.app) · [Help](https://underduck.vercel.app/help) · [Privacy](https://underduck.vercel.app/privacy) · [Updates](CHANGELOG.md)
 
 <img src="../assets/underduck-on-mac.png" width="720" alt="Underduck's panel beside the words: A volume slider for every Mac app. Google Chrome is at 60% and Spotify at 80%.">
 
@@ -12,6 +12,8 @@ Like the Windows volume mixer, but for your Mac. Give every app its own volume f
 
 ## What it does
 - **A volume for every app.** Drag along an app's row to turn it down, scroll over it, or click its icon to mute it. Scroll over the duck in the menu bar to change your Mac’s volume.
+- **Pin and solo.** Right-click an app to keep it at the top, even when closed. Choose Solo to hear one app until you end Solo, the app stops playing or Underduck detects a call.
+- **Quick controls.** Double-click a slider to unmute and reset to 100%. Turn on Option-Command-U in Settings to toggle the mixer from another app.
 - **Quieter music during calls.** Other apps drop when a call starts and return to your level when it ends. You choose how far they drop and which apps stay at their normal volume. Restore brings the rest back early.
 - **Levels that follow your headphones.** Underduck remembers each app's level separately for each output, such as AirPods and speakers.
 - **Customizable mixer.** In Settings → Appearance, choose a theme, contrast, size and slider style. Sliders match each app's icon, or pick your own color. Turn on an activity dot or live meters if you want them.
@@ -23,7 +25,7 @@ It only turns apps down. It can't make them louder than 100%, change bass and tr
 ## Install
 Needs macOS 14.2 or later. The build covers Apple silicon and Intel, but Intel has only been tried through Rosetta, not on a real Intel Mac.
 
-1. [Download the zip](https://github.com/nickeelodeon/underduck/releases/download/v0.3.0/Underduck-0.3.0.zip), unzip it, and move Underduck to Applications.
+1. [Download the zip](https://github.com/nickeelodeon/underduck/releases/download/v0.4.0/Underduck-0.4.0.zip), unzip it, and move Underduck to Applications.
 2. Open it. macOS blocks it, because the app isn't signed with a paid Apple developer account and Apple hasn't checked it. Click **Done**.
 3. Within an hour, go to **System Settings → Privacy & Security**, scroll to **Security**, and click **Open Anyway**.
 4. Allow audio recording when asked. macOS requires it to change another app's volume. No audio is saved or sent anywhere.
