@@ -61,7 +61,15 @@ const entries = visible.map(e => {
 const released = text => done.some(e => e.groups.some(g => g.items.some(t => t.includes(text))))
 const install = site.download ? read(join(src, 'install.html'), 'utf8').trim() : ''
 const openSource = site.source ? read(join(src, 'open-source.html'), 'utf8').trim() : ''
+const mixerControls = released('Pin an app to the top') || process.env.PREVIEW_MIXER === '1'
 const vars = {
+  controlPrivacy: mixerControls ? ' Pinned apps and the keyboard shortcut setting stay on this Mac. Solo is temporary.' : '',
+  controlDemo: mixerControls ? '<div id="solo" class="oncall" hidden><span role="status"></span><button type="button">End Solo</button></div>' : '',
+  controlHelp: mixerControls ? `<details id="controls"><summary><span>How do I pin, solo or reset an app?</span></summary>
+  <p>Right-click an app and choose <b>Pin to Top</b> to keep it visible even after it quits. Choose <b>Unpin</b> to undo this. Double-click the slider to unmute and reset to 100% on this output.</p>
+  <p>Choose <b>Solo</b> on a playing, audible app to silence other apps without changing their saved levels. Click <b>End Solo</b> to bring them back. Solo ends if the app stops playing, is muted or reaches zero, or a call is detected. Solo is unavailable during a call.</p>
+  <p>In Settings, turn on <b>Toggle mixer with ⌥⌘U</b> to open or close Underduck from another app.</p>
+</details>` : '',
   releases: site.source ? `<a href="${esc(site.source)}/releases">GitHub releases ↗</a>` : '',
   repository: site.source ? esc(site.source) : '',
   scenery: read(join(src, 'scenery.html'), 'utf8').trim(),

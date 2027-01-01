@@ -433,7 +433,8 @@ footer a:hover { text-decoration: underline }
 .mini-bar { padding: 0 10px; justify-content: space-between; margin-bottom: 6px; border-radius: 10px }
 .mini-level { display: grid; grid-template-columns: 26px 1fr; column-gap: 10px; align-items: center }
 .mini-level p { display: flex; margin: 0 }
-.mini-level i { height: 5px; border-radius: 3px; background: radial-gradient(circle at 60%, #fff 0 3px, #0000 3.5px), linear-gradient(to right, #d8435b 60%, #8793a855 60%) }
+.mini-level i { position: relative; height: 5px; border-radius: 3px; background: linear-gradient(to right, #d8435b 60%, #8793a855 60%) }
+.mini-level i::after { content: ""; position: absolute; left: calc(60% - 6px); top: -3.5px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #10245c80, 0 1px 3px #10245c40 }
 .mini-level span { grid-row: span 2; display: grid; place-items: center; background: #d8435b; width: 26px; height: 26px; color: white; font-size: 18px; border-radius: 7px }
 .mini-level strong { margin-left: auto; color: var(--type) }
 @media (min-width: 851px) and (max-width: 1010px), (max-width: 680px) {
@@ -680,3 +681,14 @@ footer a:hover { text-decoration: underline }
   .source-window figcaption { padding: 14px }
   .source-actions { gap: 14px }
 }
+
+.mix-menu { position: fixed; inset: auto; margin: 0; padding: 5px; border: 1px solid #8886; border-radius: 12px; background: var(--surface, #fff); color: var(--ink); box-shadow: 0 8px 24px #0003 }
+.mix-menu button { display: block; width: 100%; padding: 6px 12px; text-align: left; background: transparent; color: inherit; border: none; border-radius: 7px }
+.mix-menu button:disabled { opacity: .45 }
+.mix-menu button:enabled:is(:hover, :focus-visible) { background: #8883 }
+
+#panel #solo { background: transparent; padding: 2px 0; margin-bottom: 10px }
+#solo span::before, .row.pinned p::before { content: ''; display: inline-block; width: 1em; height: 1em; vertical-align: -.12em; margin-right: .35em; background: currentColor }
+#solo span::before { mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M2 13V9a8 8 0 0 1 16 0v4' fill='none' stroke='black' stroke-width='2'/%3E%3Crect x='1' y='10' width='5' height='8' rx='2'/%3E%3Crect x='14' y='10' width='5' height='8' rx='2'/%3E%3C/svg%3E") center / contain no-repeat }
+.row.pinned p::before { clip-path: polygon(16% 0,84% 0,68% 20%,68% 39%,90% 60%,90% 67%,55% 67%,50% 100%,45% 67%,10% 67%,10% 60%,32% 39%,32% 20%) }
+.row.pinned p b { margin-left: auto }

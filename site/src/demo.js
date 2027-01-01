@@ -11,7 +11,10 @@
     { id: 'call', name: 'Video call', vol: 1, color: '#1f7d41' },
   ]
   let calling = false, restored = false, sound = null
-  const heard = a => a.muted ? 0 : a.vol * (calling && !restored && a.id !== 'call' ? DUCK : 1)
+  const banner = $('solo')
+  let solo = null
+  if (banner) banner.querySelector('button').onclick = () => { solo = null; draw() }
+  const heard = a => a.muted || (solo && solo !== a) ? 0 : a.vol * (calling && !restored && a.id !== 'call' ? DUCK : 1)
 
   for (const a of apps) {
     const r = a.row = document.createElement('div')
@@ -24,6 +27,37 @@
     input.addEventListener('pointerdown', () => hold(true))
     for (const e of ['pointerup', 'pointercancel', 'blur']) input.addEventListener(e, () => hold(false))
     r.querySelector('button').addEventListener('click', () => { a.muted = !a.muted; draw() })
+    if (banner) {
+      const reset = () => { a.vol = 1; a.muted = false; draw() }
+      input.addEventListener('dblclick', reset)
+      r.title = 'Right-click to pin, solo or reset'
+      r.addEventListener('contextmenu', event => {
+        event.preventDefault()
+        const menu = document.createElement('div')
+        menu.popover = 'auto'
+        menu.className = 'mix-menu'
+        function option(label, act, disabled = false) {
+          const button = document.createElement('button')
+          button.textContent = label
+          button.disabled = disabled
+          button.onclick = () => { menu.hidePopover(); act(); draw() }
+          menu.append(button)
+        }
+        option(a.pinned ? 'Unpin' : 'Pin to Top', () => {
+          a.pinned = !a.pinned
+          r.classList.toggle('pinned', a.pinned)
+          const rank = app => app.id === 'call' ? 0 : app.pinned ? 1 : 2
+          for (const app of [...apps].sort((x, y) => rank(x) - rank(y))) $('rows').append(app.row)
+        })
+        option(solo === a ? 'End Solo' : 'Solo', () => { solo = solo === a ? null : a }, calling || a.muted || !a.vol)
+        option('Reset to 100%', reset)
+        menu.ontoggle = () => { if (!menu.matches(':popover-open')) menu.remove() }
+        document.body.append(menu)
+        menu.showPopover()
+        menu.style.left = Math.min(event.clientX, innerWidth - menu.offsetWidth - 8) + 'px'
+        menu.style.top = Math.min(event.clientY, innerHeight - menu.offsetHeight - 8) + 'px'
+      })
+    }
     $('rows').append(r)
   }
 
@@ -37,6 +71,11 @@
   duck.addEventListener('click', () => splash(true))
 
   function draw() {
+    if (banner) {
+      if (calling || solo?.muted || solo?.vol === 0) solo = null
+      banner.hidden = !solo
+      banner.querySelector('span').textContent = solo ? 'Solo: ' + solo.name : ''
+    }
     for (const a of apps) {
       const now = heard(a), low = a.muted || now < a.vol - 0.001, q = s => a.row.querySelector(s)
       a.row.hidden = a.id === 'call' && !calling
@@ -48,7 +87,7 @@
       q('.knob').style.left = `calc((100% - 14px) * ${a.vol})`
       q('b').textContent = a.muted ? 'Muted' : Math.round(now * 100) + '%'
       q('input').value = Math.round(a.vol * 100)
-      q('input').setAttribute('aria-valuetext', a.muted ? 'Muted' : Math.round(a.vol * 100) + '%' + (low ? `, lowered to ${Math.round(now * 100)}% by the call` : ''))
+      q('input').setAttribute('aria-valuetext', a.muted ? 'Muted' : Math.round(a.vol * 100) + '%' + (solo && solo !== a ? ', silent during solo' : low ? `, lowered to ${Math.round(now * 100)}% by the call` : ''))
       q('button').setAttribute('aria-label', (a.muted ? 'Unmute ' : 'Mute ') + a.name)
       if (sound) sound.level(a.id, a.id === 'call' && !calling ? 0 : now * now)
     }

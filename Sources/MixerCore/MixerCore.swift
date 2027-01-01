@@ -43,12 +43,16 @@ public struct CallDetector: Sendable {
     @discardableResult
     public mutating func update(_ apps: [AppActivity], now: TimeInterval) -> String? {
         if let c = caller {
-            if apps.contains(where: { $0.id == c && continues($0) }) { lastSeen = now; return c }
-            if now - lastSeen < endDelay { return c }
-            caller = nil
+            // A muted caller may still be playing. Keep it through silence, but
+            // time a new mic user during that hold so the mix needn't jump back up.
+            if let current = apps.first(where: { $0.id == c && continues($0) }) {
+                lastSeen = now
+                if current.input { candidate = nil; return c }
+            }
+            if now - lastSeen >= endDelay { caller = nil }
         }
         // Stay with the app we are already timing: the list comes in no particular order.
-        guard let a = apps.first(where: { $0.id == candidate?.id && starts($0) }) ?? apps.first(where: starts) else { candidate = nil; return nil }
+        guard let a = apps.first(where: { $0.id == candidate?.id && starts($0) }) ?? apps.first(where: starts) else { candidate = nil; return caller }
         if candidate?.id != a.id { candidate = (a.id, now) }
         if now - candidate!.since >= startDelay { caller = a.id; candidate = nil; lastSeen = now }
         return caller
@@ -224,5 +228,22 @@ public struct SliderSpan: Sendable {
     public func level(at x: Double, from first: Double) -> Double? {
         guard first >= start - 8 else { return nil }
         return min(max((x - start - edge) / max(1, width - 2 * edge), 0), 1)
+    }
+}
+
+/// Pins survive output switches. Solo is a temporary overlay on the saved mix.
+public struct MixerControls: Sendable, Equatable {
+    public var pins: Set<String>
+    public var solo: String?
+    public init(pins: Set<String> = []) { self.pins = pins }
+
+    public mutating func reconcile(caller: String?, playing: (String) -> Bool) {
+        if let solo, caller != nil || !playing(solo) { self.solo = nil }
+    }
+
+    public func silences(_ id: String) -> Bool { solo != nil && solo != id }
+
+    public func rank(_ id: String, caller: String?) -> Int {
+        id == caller ? 0 : pins.contains(id) ? 1 : 2
     }
 }

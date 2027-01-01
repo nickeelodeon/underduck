@@ -57,8 +57,10 @@ struct Panel: View {
 
     @ViewBuilder private var mixer: some View {
         let s = model.snap
-        // The call comes first, then apps by name, so rows don't jump around.
-        let playing = s.rows.filter { $0.playing || $0.id == s.callerID }.sorted { a, b in a.id == s.callerID && b.id != s.callerID }
+        // Stable sort keeps each group alphabetical.
+        let playing = s.rows.filter { $0.playing || $0.id == s.callerID || s.controls.pins.contains($0.id) }.sorted {
+            s.controls.rank($0.id, caller: s.callerID) < s.controls.rank($1.id, caller: s.callerID)
+        }
         let quiet = s.rows.filter { r in !playing.contains { $0.id == r.id } }
 
         OutputPicker(model: model, open: $outputsOpen) { page = .settings }
@@ -66,10 +68,17 @@ struct Panel: View {
             .background { Button("") { NSApp.terminate(nil) }.keyboardShortcut("q").buttonStyle(.plain).opacity(0).allowsHitTesting(false).accessibilityHidden(true) }
         if let o = s.outputProblem { Warning("Couldn’t switch to \(o). Check that it’s connected.") }
         if let c = s.caller { CallBanner(app: c, model: model).padding(.bottom, 4) }
+        if let solo = s.controls.solo, let app = s.rows.first(where: { $0.id == solo }) {
+            HStack {
+                Label("Solo: " + app.name, systemImage: "headphones").lineLimit(1)
+                Spacer()
+                Button("End Solo") { model.solo(nil) }
+            }
+        }
         if playing.isEmpty && quiet.isEmpty {
             Hello(title: "All quiet", text: "Play something and its app will appear here.")
         }
-        if !playing.isEmpty { VStack(spacing: look.gap) { ForEach(playing) { AppRow(row: $0, model: model) } }.padding(.bottom, 2) }
+        if !playing.isEmpty { VStack(spacing: look.gap) { ForEach(playing) { AppRow(row: $0, model: model, quiet: !$0.playing && $0.id != s.callerID) } }.padding(.bottom, 2) }
         if !quiet.isEmpty {
             // One heading is enough: it says "Nothing is playing" when these are the only apps.
             VStack(alignment: .leading, spacing: look.slider == .slim ? 4 : 8) {
@@ -234,6 +243,7 @@ struct DragToSet: ViewModifier {
                     let track = SliderSpan(row: g.size.width, right: Double(part?.right ?? 0), width: part.map { Double($0.width) }, edge: look.slider == .slim ? SlimTrack.edge : 0)
                     if let v = track.level(at: $0.location.x, from: $0.startLocation.x) { set(v) }
                 })
+                .simultaneousGesture(TapGesture(count: 2).onEnded { if mute != nil { set(1) } })
         }
         .frame(height: part == nil ? look.height : look.small)
         .background(ScrollCatcher { change in
@@ -272,9 +282,13 @@ struct AppRow: View {
     @State private var over = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var pinned: Bool { model.snap.controls.pins.contains(row.id) }
+    private var silenced: Bool { row.playing && model.snap.controls.silences(row.id) && row.error == nil }
+    private var title: Text { pinned ? Text(Image(systemName: "pin.fill")) + Text(" " + row.name) : Text(row.name) }
+
     var body: some View {
         let lowered = row.ducked && row.playing
-        let now = GainPolicy.heard(row.setting, ducked: lowered, duckLevel: model.level)
+        let now = silenced ? 0 : GainPolicy.heard(row.setting, ducked: lowered, duckLevel: model.level)
         // Colour means sound: it belongs to the apps that are playing.
         let tint = quiet ? Color.primary.opacity(look.highContrast ? 0.8 : 0.5) : look.tint(app: AppIcon.of(row.id)?.paint, dark: scheme == .dark)
         VStack(alignment: .leading, spacing: 3) {
@@ -284,9 +298,20 @@ struct AppRow: View {
             if row.error != nil { Warning("Couldn’t change this app’s volume, so it’s playing normally. Trying again soon.").padding(.leading, look.slider == .slim ? look.height * 0.75 + 10 : 0) }
         }
         .onHover { over = $0 }
+        .contextMenu {
+            Button(pinned ? "Unpin" : "Pin to Top", systemImage: pinned ? "pin.slash" : "pin") { model.pin(row.id, !pinned) }
+            if model.snap.controls.solo == row.id {
+                Button("End Solo") { model.solo(nil) }
+            } else {
+                Button("Solo", systemImage: "headphones") { model.solo(row.id) }
+                    .disabled(!row.playing || model.snap.caller != nil || row.setting.muted || row.setting.volume == 0)
+            }
+            Button("Reset to 100%") { model.set(row) { $0 = AppSetting() } }
+        }
+        .help("Right-click to pin, solo or reset. Double-click the slider for 100%.")
     }
     private func drag(_ lowered: Bool, _ now: Double, _ part: (right: CGFloat, width: CGFloat)? = nil) -> DragToSet {
-        DragToSet(label: "\(row.name) volume", spoken: spoken(lowered, now), value: row.setting.volume,
+        DragToSet(label: "\(row.name) volume" + (pinned ? ", pinned" : ""), spoken: spoken(lowered, now), value: row.setting.volume,
                   set: { v in model.set(row) { $0.volume = v; $0.muted = false } }, muted: row.setting.muted, mute: { model.set(row) { $0.muted.toggle() } }, part: part)
     }
     private func slim(_ now: Double, _ tint: Color, _ lowered: Bool) -> some View {
@@ -295,7 +320,7 @@ struct AppRow: View {
             MuteButton(row: row, model: model, size: quiet ? side * 0.66 : side).frame(width: side)
             if quiet {
                 HStack(spacing: 0) {
-                    Text(row.name).lineLimit(1).foregroundStyle(Color.primary.opacity(look.highContrast ? 1 : 0.8))
+                    title.lineLimit(1).foregroundStyle(Color.primary.opacity(look.highContrast ? 1 : 0.8))
                     Spacer(minLength: 8)
                     SlimTrack(now: now, set: row.setting.volume, tint: tint, knob: over, grown: false).frame(width: length)
                     number(now).foregroundStyle(Color.primary.opacity(look.highContrast ? 1 : 0.7)).frame(width: end, alignment: .trailing)
@@ -305,7 +330,7 @@ struct AppRow: View {
             } else {
                 VStack(spacing: 3) {
                     HStack(spacing: 8) {
-                        Text(row.name).lineLimit(1)
+                        title.lineLimit(1)
                         Spacer(minLength: 0)
                         meter
                         number(now)
@@ -323,7 +348,7 @@ struct AppRow: View {
             ZStack {
                 Bar(now: now, set: lowered || row.setting.muted ? row.setting.volume : nil, tint: tint)
                 HStack(spacing: 8) {
-                    Text(row.name).lineLimit(1)
+                    title.lineLimit(1)
                     Spacer(minLength: 0)
                     meter
                     number(now).frame(minWidth: 39, alignment: .trailing)
@@ -335,11 +360,12 @@ struct AppRow: View {
         }
     }
     @ViewBuilder private var meter: some View {
-        if look.meters != .hidden && row.playing && !row.setting.muted && row.error == nil { LiveMeter(id: row.id, meters: model.meters) }
+        if !silenced && look.meters != .hidden && row.playing && !row.setting.muted && row.error == nil { LiveMeter(id: row.id, meters: model.meters) }
     }
     private func number(_ now: Double) -> some View { Text(row.setting.muted ? "Muted" : percent(now)).monospacedDigit() }
     private func spoken(_ lowered: Bool, _ now: Double) -> String {
         let set = percent(row.setting.volume)
+        if silenced { return "Silent during solo, set to " + set }
         if row.setting.muted { return "Muted, set to \(set)" }
         return lowered ? "\(set), lowered to \(percent(now)) during the call" : set
     }
@@ -539,6 +565,8 @@ private struct SettingsPage: View {
     var body: some View {
         PageTitle("Settings", hint: "Back", back: back)
         link("Appearance", nil, appearance)
+        option("Toggle mixer with ⌥⌘U", Binding(get: { model.shortcutOn }, set: model.setShortcut))
+        if model.shortcutProblem { Warning("Couldn’t register ⌥⌘U. Another app may be using it.") }
         option("Open at login", Binding(get: { atLogin }, set: { on in
             do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; loginProblem = false } catch { loginProblem = true }
             atLogin = SMAppService.mainApp.status == .enabled

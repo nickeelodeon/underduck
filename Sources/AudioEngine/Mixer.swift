@@ -24,6 +24,7 @@ public struct CallChoice: Identifiable, Equatable, Sendable {
 public struct MixerSnapshot: Equatable, Sendable {
     public var device = "", rows: [MixerRow] = [], caller: String?
     /// The app on the call, and whether the person asked for normal levels during it.
+    public var controls = MixerControls()
     public var callerID: String?, restored = false
     public var outputs: [OutputDevice] = [], outputID = ""
     public var callChoices: [CallChoice] = []
@@ -86,6 +87,7 @@ public final class Mixer: @unchecked Sendable {
     private var device = AudioObjectID(0), deviceUID = "", deviceRate = 0.0
     private var calls = CallDetector(), caller: String?
     private var book: SettingsBook, duck: DuckPolicy, duckLevel: Double
+    private var controls: MixerControls
     private var outputScroll = VolumeScroll()
     private var last = MixerSnapshot()
     private let defaults: UserDefaults?, only: Set<String>?, filter = SelfFilter(own: Bundle.main.bundleIdentifier)
@@ -93,6 +95,7 @@ public final class Mixer: @unchecked Sendable {
 
     /// For tests: pass `defaults: nil` so nothing is saved, and `only` to leave every other app alone.
     public init(defaults: UserDefaults? = .standard, only: Set<String>? = nil) {
+        controls = MixerControls(pins: Set(defaults?.stringArray(forKey: "pins") ?? []))
         self.defaults = defaults; self.only = only
         book = (defaults?.data(forKey: "book")).flatMap { try? JSONDecoder().decode(SettingsBook.self, from: $0) } ?? SettingsBook()
         duck = DuckPolicy(enabled: defaults?.object(forKey: "duck") as? Bool ?? true,
@@ -121,6 +124,7 @@ public final class Mixer: @unchecked Sendable {
     public func wake() { q.async { [self] in guard timer != nil else { return }; errors = [:]; retries.forgetAll(); meterRetries.forgetAll(); refresh() } }
     private func reset() {
         meterTaps = [:]; meterRetries.forgetAll(); levels = [:]
+        silentSince = [:]; fullSince = [:]
         sessions = [:]; identities = [:]; processListeners = [:]; deviceListener = nil
         device = 0; deviceUID = ""; deviceRate = 0; errors = [:]; retries.forgetAll()
         refresh()
@@ -182,6 +186,16 @@ public final class Mixer: @unchecked Sendable {
 
     public func set(_ app: String, _ s: AppSetting) {
         q.async { [self] in book[app, deviceUID] = s; errors[app] = nil; retries.forget(app); save(); apply() }
+    }
+    public func setPinned(_ id: String, _ pinned: Bool) {
+        q.async { [self] in
+            if pinned { controls.pins.insert(id) } else { controls.pins.remove(id) }
+            defaults?.set(controls.pins.sorted(), forKey: "pins")
+            publish()
+        }
+    }
+    public func setSolo(_ id: String?) {
+        q.async { [self] in controls.solo = id; apply() }
     }
     public func setDucking(enabled: Bool, level: Double) {
         q.async { [self] in duck.enabled = enabled; duckLevel = level; save(); apply() }
@@ -268,8 +282,9 @@ public final class Mixer: @unchecked Sendable {
         if learned { save() }
         checkDevice()
         if !simulated {
+            let previousCaller = caller
             caller = calls.update(apps.map { AppActivity(id: $0.key, input: $0.value.input, output: $0.value.output) }, now: ProcessInfo.processInfo.systemUptime)
-            if caller == nil { restored = false }
+            if caller != previousCaller { restored = false }
         }
         apply()
     }
@@ -301,6 +316,10 @@ public final class Mixer: @unchecked Sendable {
     private func apply() {
         guard !deviceUID.isEmpty else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        controls.reconcile(caller: caller) { id in
+            let setting = book[id, deviceUID]
+            return apps[id]?.output == true && !setting.muted && setting.volume > 0
+        }
         let checkStall = now - lastStallCheck >= 1
         if checkStall { lastStallCheck = now }
         // Apps with a saved level are covered before they make a sound, even if not open yet (macOS 26+).
@@ -310,8 +329,10 @@ public final class Mixer: @unchecked Sendable {
         for id in ids where sessions[id] != nil || retries.canTry(id, now: now) {
             let a = apps[id], bundles = (known[id]?.bundles ?? []).union(a?.bundles ?? []).sorted()
             let ducked = isDucked(id)
-            let gain = GainPolicy.gain(book[id, deviceUID], ducked: ducked, duckLevel: duckLevel)
             let playing = a?.output ?? false
+            // Don't create taps for dormant apps just because someone else is soloed.
+            let silenced = controls.silences(id) && (playing || sessions[id] != nil)
+            let gain: Float = silenced ? 0 : GainPolicy.gain(book[id, deviceUID], ducked: ducked, duckLevel: duckLevel)
             do {
                 if GainPolicy.needsTap(gain) {
                     meterTaps[id] = nil
@@ -327,7 +348,7 @@ public final class Mixer: @unchecked Sendable {
                     s.setGain(1, ms: 400)
                     let since = fullSince[id] ?? now
                     fullSince[id] = since
-                    if now - since > 1 || !playing { sessions[id] = nil; fullSince[id] = nil }
+                    if now - since > 1 || !playing { sessions[id] = nil; fullSince[id] = nil; silentSince[id] = nil }
                 }
                 if errors[id] != nil { errors[id] = nil }   // it worked this time
                 guard let s = sessions[id] else { continue }
@@ -360,12 +381,14 @@ public final class Mixer: @unchecked Sendable {
     }
     private func publish() {
         let ids = Set(apps.filter { $0.value.output || $0.value.input }.keys).union(book.apps(on: deviceUID).filter { known[$0] != nil })
+            .union(controls.pins)
             .union(last.rows.map(\.id).filter { apps[$0] != nil })
         let rows = ids.map { id in
             MixerRow(id: id, name: apps[id]?.name ?? known[id]?.name ?? id, setting: book[id, deviceUID], playing: apps[id]?.output ?? false,
                      processed: sessions[id]?.running ?? false, ducked: isDucked(id), error: errors[id])
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         var s = MixerSnapshot(device: HAL.name(device), rows: rows, caller: caller.map { apps[$0]?.name ?? known[$0]?.name ?? $0 })
+        s.controls = controls
         s.callerID = caller; s.restored = restored; s.outputID = deviceUID; s.outputProblem = outputProblem
         s.callChoices = ids.union(duck.exempt).map { CallChoice(id: $0, name: apps[$0]?.name ?? known[$0]?.name ?? $0, exempt: duck.exempt.contains($0)) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }

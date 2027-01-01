@@ -42,6 +42,7 @@ import SwiftUI
         let compact = Model(preview: snap(call: true))
         compact.appearance = MixerAppearance(surface: .glass, accent: .custom, slider: .filled, meters: .colorful, size: .compact)
         let states: [(String, Model, Panel.Page, Bool)] = [
+            ("solo", Model(preview: { var s = snap(call: false); s.controls.pins = ["com.spotify.client", "us.zoom.xos"]; s.controls.solo = "com.spotify.client"; return s }()), .mixer, false),
             ("minimal", minimal, .mixer, false),
             ("accessible", accessible, .mixer, false), ("compact", compact, .mixer, false),
             ("custom", compact, .appearance, false),
@@ -266,6 +267,7 @@ import SwiftUI
         mixer.onChange = { [weak self] s in MainActor.assumeIsolated { self?.snap = s } }
         checkPermission()
         watchMenuBar()
+        if UserDefaults.standard.bool(forKey: "mixerShortcut") { setShortcut(true) }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [mixer] _ in mixer.wake() }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [mixer] _ in mixer.shutDown() }
     }
@@ -284,6 +286,17 @@ import SwiftUI
         f(&snap.rows[i].setting)
         if !preview { mixer.set(row.id, snap.rows[i].setting) }
     }
+    private let shortcut = MixerShortcut()
+    @Published private(set) var shortcutOn = false
+    @Published private(set) var shortcutProblem = false
+    func setShortcut(_ on: Bool) {
+        guard !preview else { return }
+        shortcutProblem = !shortcut.enable(on)
+        shortcutOn = on && !shortcutProblem
+        UserDefaults.standard.set(shortcutOn, forKey: "mixerShortcut")
+    }
+    func pin(_ id: String, _ on: Bool) { if !preview { mixer.setPinned(id, on) } }
+    func solo(_ id: String?) { if !preview { mixer.setSolo(id) } }
     func setExempt(_ id: String, _ on: Bool) {
         guard let i = snap.callChoices.firstIndex(where: { $0.id == id }) else { return }
         snap.callChoices[i].exempt = on

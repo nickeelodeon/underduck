@@ -11,6 +11,19 @@ How to write an entry:
 
 ## Unreleased
 
+## 0.4.0 - 2027-01-01
+
+Keep favorite apps close and listen to one at a time.
+
+### Added
+- Pin an app to the top of the mixer, even when it’s closed. Right-click its row to pin or unpin it.
+- Right-click a playing app and choose Solo to hear it on its own. End Solo brings the other apps back. Solo ends automatically when the app stops playing or Underduck detects a call.
+- Double-click an app’s slider to reset it to 100% and unmute it.
+- Turn on Option-Command-U in Settings to open or close the mixer from another app.
+
+### Fixed
+- When you switch calls, Underduck can now follow the new call while the previous app is still playing sound after releasing the microphone.
+
 ## 0.3.0 - 2027-01-01
 
 A simpler mixer, in any color you like.

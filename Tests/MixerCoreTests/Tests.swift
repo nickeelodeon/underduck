@@ -58,7 +58,7 @@ private func act(_ id: String, _ i: Bool, _ o: Bool) -> AppActivity { AppActivit
     d.update([act(zoom, true, true)], now: 0); d.update([act(zoom, true, true)], now: 1)
     let other = act("com.apple.FaceTime", true, true)
     #expect(d.update([other], now: 2) == zoom)
-    #expect(d.update([other], now: 3.6) == nil)
+    #expect(d.update([other], now: 2.5) == "com.apple.FaceTime")
     #expect(d.update([other], now: 4.1) == "com.apple.FaceTime")
 }
 @Test func browserNeedsBothMicAndSound() {
@@ -397,4 +397,39 @@ private func run(_ s: OpaquePointer, frames: Int, inCh: UInt32 = 2, outCh: UInt3
     #expect(part.level(at: 20, from: 158) == 0)       // started on the slider
     #expect(part.level(at: 230, from: 230) == 1)      // on the number
     #expect(SliderSpan(row: 0).level(at: 5, from: 5) == 1)
+}
+
+@Test func soloIsTemporaryAndProtectsCalls() {
+    var controls = MixerControls()
+    controls.solo = chrome
+    controls.reconcile(caller: nil) { $0 == chrome }
+    #expect(!controls.silences(chrome))
+    #expect(controls.silences(zoom))
+    controls.reconcile(caller: zoom) { _ in true }
+    #expect(controls.solo == nil)
+    #expect(!controls.silences(zoom))
+    controls.solo = chrome
+    controls.reconcile(caller: nil) { _ in false }
+    #expect(controls.solo == nil)
+}
+
+@Test func pinsFollowTheCallerAndSurviveSolo() {
+    var controls = MixerControls(pins: [chrome])
+    controls.solo = chrome
+    controls.reconcile(caller: zoom) { _ in true }
+    #expect(controls.rank(zoom, caller: zoom) < controls.rank(chrome, caller: zoom))
+    #expect(controls.rank(chrome, caller: nil) < controls.rank(zoom, caller: nil))
+    controls.pins.remove(chrome)
+    #expect(controls.rank(chrome, caller: nil) == controls.rank(zoom, caller: nil))
+}
+
+@Test func aSilentMicDoesNotHoldOffANewCall() {
+    var d = CallDetector()
+    let first = act(zoom, true, true), muted = act(zoom, false, true), next = act(chrome, true, true)
+    d.update([first], now: 0)
+    #expect(d.update([first], now: 1) == zoom)
+    #expect(d.update([muted, next], now: 2) == zoom)
+    #expect(d.update([muted], now: 2.2) == zoom)
+    #expect(d.update([muted, next], now: 3) == zoom)
+    #expect(d.update([next, muted], now: 3.5) == chrome)
 }
