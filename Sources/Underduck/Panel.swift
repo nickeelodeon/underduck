@@ -5,7 +5,7 @@ import ServiceManagement
 import SwiftUI
 
 struct Panel: View {
-    enum Page { case mixer, settings, appearance, callApps }
+    enum Page: Equatable { case mixer, settings, appearance, callApps, hidden, protection, reset(String, String) }
     @ObservedObject var model: Model
     @State var page = Page.mixer
     @State var outputsOpen = false
@@ -32,9 +32,25 @@ struct Panel: View {
                     HStack { ProgressView().controlSize(.small); Text("Checking audio access…") }.padding(6)
                 }
             case (.ok?, .mixer): mixer
-            case (.ok?, .settings): SettingsPage(model: model, appearance: { page = .appearance }, callApps: { page = .callApps }) { page = .mixer }
+            case (.ok?, .settings): SettingsPage(model: model, appearance: { page = .appearance }, callApps: { page = .callApps }, navigate: { page = $0 }) { page = .mixer }
             case (.ok?, .appearance): AppearancePage(look: $model.appearance) { page = .settings }
             case (.ok?, .callApps): CallAppsPage(model: model) { page = .settings }
+            case (.ok?, .hidden): AppList(model: model, hidden: true) { page = .settings }
+            case (.ok?, .protection): AppList(model: model, hidden: false) { page = .settings }
+            case (.ok?, .reset(let id, let name)):
+                PageTitle("Reset All Volumes", hint: "Cancel", back: { page = .settings })
+                if id == model.snap.outputID {
+                    Text("Unmute every app and set it to 100% on " + name + "? This includes hidden and closed apps. Your Mac’s volume and other outputs won’t change.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Spacer()
+                        Button("Cancel") { page = .settings }
+                        Button("Reset All", role: .destructive) { model.resetVolumes(on: id); page = .mixer }
+                    }
+                } else {
+                    Text("Output changed. No volumes were reset.")
+                    Button("Back to Settings") { page = .settings }
+                }
             case (let problem?, _): Problem(model: model, access: problem)
             }
         }
@@ -45,7 +61,15 @@ struct Panel: View {
         .environment(\.colorScheme, look.theme == .system ? systemScheme : look.theme == .dark ? .dark : .light)
         .background(Visibility(visible: $visible))
         .background(KeyboardWatcher(active: $keyboard)).environment(\.keyboardInUse, keyboard)
-        .onChange(of: visible) { _, shown in if !shown { keyboard = false } }
+        .onChange(of: visible) { _, shown in if !shown {
+            keyboard = false; model.editing = nil
+            if case .reset = page { page = .settings }
+        } }
+        .onChange(of: model.snap.outputID) { _, _ in
+            model.editing = nil
+            if case .reset = page { page = .settings }
+        }
+        .onChange(of: page) { _, _ in model.editing = nil }
         .onChange(of: needsMeters) { _, enabled in model.setMetering(enabled) }
         .onDisappear { model.setMetering(false) }
         // These can fix themselves, for example once headphones connect. (Not for denied: checking hides the steps.)
@@ -58,16 +82,28 @@ struct Panel: View {
     @ViewBuilder private var mixer: some View {
         let s = model.snap
         // Stable sort keeps each group alphabetical.
-        let playing = s.rows.filter { $0.playing || $0.id == s.callerID || s.controls.pins.contains($0.id) }.sorted {
+        let visibleRows = s.rows.filter { s.preferences.visible($0.id, caller: s.callerID) }
+        let playing = visibleRows.filter { $0.playing || $0.id == s.callerID || s.controls.pins.contains($0.id) }.sorted {
             s.controls.rank($0.id, caller: s.callerID) < s.controls.rank($1.id, caller: s.callerID)
         }
-        let quiet = s.rows.filter { r in !playing.contains { $0.id == r.id } }
+        let quiet = visibleRows.filter { r in !playing.contains { $0.id == r.id } }
 
         OutputPicker(model: model, open: $outputsOpen) { page = .settings }
             // The button is in Settings; this keeps its shortcut working here.
             .background { Button("") { NSApp.terminate(nil) }.keyboardShortcut("q").buttonStyle(.plain).opacity(0).allowsHitTesting(false).accessibilityHidden(true) }
         if let o = s.outputProblem { Warning("Couldn’t switch to \(o). Check that it’s connected.") }
         if let c = s.caller { CallBanner(app: c, model: model).padding(.bottom, 4) }
+        if s.protecting {
+            HStack {
+                Label("Headphones disconnected", systemImage: "headphones").font(.callout)
+                Spacer()
+                Button("Restore") { model.restoreSpeakers() }.accessibilityLabel("Restore selected apps on speakers")
+            }
+            Text("Selected apps are muted on speakers, except the active caller.").font(.caption).fixedSize(horizontal: false, vertical: true)
+            if s.rows.contains(where: { s.protectedMute($0.id) && $0.error != nil }) {
+                Warning("Some apps couldn’t be muted. Check your speakers.")
+            }
+        }
         if let solo = s.controls.solo, let app = s.rows.first(where: { $0.id == solo }) {
             HStack {
                 Label("Solo: " + app.name, systemImage: "headphones").lineLimit(1)
@@ -76,7 +112,9 @@ struct Panel: View {
             }
         }
         if playing.isEmpty && quiet.isEmpty {
-            Hello(title: "All quiet", text: "Play something and its app will appear here.")
+            if !s.preferences.hidden.isEmpty {
+                Button("Manage Hidden Apps") { page = .hidden }
+            } else { Hello(title: "All quiet", text: "Play something and its app will appear here.") }
         }
         if !playing.isEmpty { VStack(spacing: look.gap) { ForEach(playing) { AppRow(row: $0, model: model, quiet: !$0.playing && $0.id != s.callerID) } }.padding(.bottom, 2) }
         if !quiet.isEmpty {
@@ -234,6 +272,7 @@ struct DragToSet: ViewModifier {
     /// For rows where the slider is only the end part: how far it is from the right, and how long.
     var part: (right: CGFloat, width: CGFloat)?
     @State private var scroll = VolumeScroll()
+    @State private var dragStart: (value: Double, fine: Bool)?
     @FocusState private var focused: Bool
     @Environment(\.keyboardInUse) private var keyboard
     func body(content: Content) -> some View {
@@ -241,8 +280,14 @@ struct DragToSet: ViewModifier {
             content.contentShape(.rect)
                 .gesture(DragGesture(minimumDistance: 0).onChanged {
                     let track = SliderSpan(row: g.size.width, right: Double(part?.right ?? 0), width: part.map { Double($0.width) }, edge: look.slider == .slim ? SlimTrack.edge : 0)
-                    if let v = track.level(at: $0.location.x, from: $0.startLocation.x) { set(v) }
-                })
+                    guard let v = track.level(at: $0.location.x, from: $0.startLocation.x) else { return }
+                    let start = dragStart ?? (value: value, fine: mute != nil && NSEvent.modifierFlags.contains(.shift))
+                    if dragStart == nil { dragStart = start }
+                    if start.fine {
+                        let next = VolumeEntry.fine(from: start.value, translation: $0.translation.width)
+                        if next != value { set(next) }
+                    } else { set(v) }
+                }.onEnded { _ in dragStart = nil })
                 .simultaneousGesture(TapGesture(count: 2).onEnded { if mute != nil { set(1) } })
         }
         .frame(height: part == nil ? look.height : look.small)
@@ -266,6 +311,7 @@ struct DragToSet: ViewModifier {
         }
         .accessibilityRepresentation {
             Slider(value: Binding(get: { value }, set: set), in: 0...1) { Text(label) }.accessibilityValue(spoken)
+                .accessibilityHint(mute == nil ? "" : "Shift-drag for 1% steps. Double-click for 100%. Right-click for more options.")
         }
     }
 }
@@ -283,7 +329,7 @@ struct AppRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var pinned: Bool { model.snap.controls.pins.contains(row.id) }
-    private var silenced: Bool { row.playing && model.snap.controls.silences(row.id) && row.error == nil }
+    private var silenced: Bool { (row.playing && model.snap.controls.silences(row.id) || model.snap.protectedMute(row.id)) && row.error == nil }
     private var title: Text { pinned ? Text(Image(systemName: "pin.fill")) + Text(" " + row.name) : Text(row.name) }
 
     var body: some View {
@@ -292,7 +338,12 @@ struct AppRow: View {
         // Colour means sound: it belongs to the apps that are playing.
         let tint = quiet ? Color.primary.opacity(look.highContrast ? 0.8 : 0.5) : look.tint(app: AppIcon.of(row.id)?.paint, dark: scheme == .dark)
         VStack(alignment: .leading, spacing: 3) {
-            Group { if look.slider == .slim { slim(now, tint, lowered) } else { filled(now, tint, lowered) } }
+            Group {
+                if model.editing == row.id {
+                    VolumeEditor(row: row, model: model)
+                } else if look.slider == .slim { slim(now, tint, lowered) }
+                else { filled(now, tint, lowered) }
+            }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: lowered)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: row.setting.muted)
             if row.error != nil { Warning("Couldn’t change this app’s volume, so it’s playing normally. Trying again soon.").padding(.leading, look.slider == .slim ? look.height * 0.75 + 10 : 0) }
@@ -304,11 +355,15 @@ struct AppRow: View {
                 Button("End Solo") { model.solo(nil) }
             } else {
                 Button("Solo", systemImage: "headphones") { model.solo(row.id) }
-                    .disabled(!row.playing || model.snap.caller != nil || row.setting.muted || row.setting.volume == 0)
+                    .disabled(model.snap.protectedMute(row.id) || !row.playing || model.snap.caller != nil || row.setting.muted || row.setting.volume == 0)
+            }
+            Button("Enter Volume…") { model.editing = row.id }
+            if !model.snap.preferences.hidden.contains(row.id) {
+                Button("Hide App", systemImage: "eye.slash") { model.preference(\.hidden, row.id, true) }
             }
             Button("Reset to 100%") { model.set(row) { $0 = AppSetting() } }
         }
-        .help("Right-click to pin, solo or reset. Double-click the slider for 100%.")
+
     }
     private func drag(_ lowered: Bool, _ now: Double, _ part: (right: CGFloat, width: CGFloat)? = nil) -> DragToSet {
         DragToSet(label: "\(row.name) volume" + (pinned ? ", pinned" : ""), spoken: spoken(lowered, now), value: row.setting.volume,
@@ -327,6 +382,7 @@ struct AppRow: View {
                 }
                 .font(.system(size: look.font - 1)).frame(maxHeight: .infinity)
                 .modifier(drag(lowered, now, (end, length)))
+                .overlay(alignment: .trailing) { editButton(now) }
             } else {
                 VStack(spacing: 3) {
                     HStack(spacing: 8) {
@@ -339,6 +395,9 @@ struct AppRow: View {
                 }
                 .frame(maxHeight: .infinity)
                 .modifier(drag(lowered, now))
+                .overlay(alignment: .topTrailing) {
+                    editButton(now).frame(height: look.height - 17)
+                }
             }
         }
     }
@@ -356,15 +415,26 @@ struct AppRow: View {
                 .font(.system(size: look.font, weight: .medium)).padding(.leading, side + 16).padding(.trailing, 13)
             }
             .modifier(drag(lowered, now))
+            .overlay(alignment: .trailing) { editButton(now).padding(.trailing, 13) }
             MuteButton(row: row, model: model, size: side).padding(.leading, 7)
         }
     }
     @ViewBuilder private var meter: some View {
         if !silenced && look.meters != .hidden && row.playing && !row.setting.muted && row.error == nil { LiveMeter(id: row.id, meters: model.meters) }
     }
+    // Keep the edit target outside the zero-distance drag so a click cannot change audio.
+    private func editButton(_ now: Double) -> some View {
+        Button { model.editing = row.id } label: {
+            number(now).hidden().frame(minWidth: 36, minHeight: 20, alignment: .trailing).contentShape(.rect)
+        }
+        .buttonStyle(.plain).font(quiet && look.slider == .slim ? .system(size: look.font - 1) : .system(size: look.font, weight: .medium))
+        .accessibilityLabel("Edit " + row.name + " volume").accessibilityValue(percent(row.setting.volume))
+        .help("Enter a volume from 0 to 100")
+    }
     private func number(_ now: Double) -> some View { Text(row.setting.muted ? "Muted" : percent(now)).monospacedDigit() }
     private func spoken(_ lowered: Bool, _ now: Double) -> String {
         let set = percent(row.setting.volume)
+        if silenced && model.snap.protectedMute(row.id) { return "Muted on speakers, set to " + set }
         if silenced { return "Silent during solo, set to " + set }
         if row.setting.muted { return "Muted, set to \(set)" }
         return lowered ? "\(set), lowered to \(percent(now)) during the call" : set
@@ -555,6 +625,7 @@ private struct CallBanner: View {
 private struct SettingsPage: View {
     @ObservedObject var model: Model
     let appearance: () -> Void, callApps: () -> Void
+    let navigate: (Panel.Page) -> Void
     let back: () -> Void
     private var exempt: Int { model.snap.callChoices.filter(\.exempt).count }
     @State private var atLogin = SMAppService.mainApp.status == .enabled
@@ -582,6 +653,11 @@ private struct SettingsPage: View {
             LevelRow(title: "Lower them to", label: "Volume of other apps during calls", value: model.level) { model.level = $0 }
             link("Apps that stay at normal volume", exempt == 0 ? "None" : "\(exempt)", callApps)
         }
+        Divider().padding(.vertical, 2)
+        link("Hidden Apps", String(model.snap.preferences.hidden.count)) { navigate(.hidden) }
+        let count = model.snap.preferences.protected.count
+        link("Headphone Protection", count == 0 ? "Off" : String(count)) { navigate(.protection) }
+        link("Reset All Volumes…", nil) { navigate(.reset(model.snap.outputID, model.snap.device)) }
         Divider().padding(.vertical, 2)
         UpdateControls(updates: model.updates)
         Divider().padding(.vertical, 2)
@@ -669,5 +745,74 @@ private struct Problem: View {
         case .broken: "Your apps are playing normally, but Underduck can’t change their volume. Try another output or reconnect your headphones, then check again. If that doesn’t help, restart your Mac."
         default: "Turn it on in System Settings › Privacy & Security › Screen & System Audio Recording. If it’s already on, turn it off and on again. Nothing is recorded or saved."
         }
+    }
+}
+
+private struct VolumeEditor: View {
+    let row: MixerRow
+    @ObservedObject var model: Model
+    @State private var text = ""
+    @FocusState private var focused: Bool
+    @Environment(\.mixerAppearance) private var look
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                Text(row.name).lineLimit(1)
+                Spacer(minLength: 0)
+                TextField("0–100", text: $text)
+                    .accessibilityLabel("Saved volume for " + row.name + " in percent")
+                    .accessibilityHint("Enter a whole number from 0 to 100. Return applies and unmutes. Escape cancels.")
+                    .focused($focused).frame(width: 48)
+                    .onSubmit { apply() }.onExitCommand { model.editing = nil }
+                Text("%")
+                Button("Cancel") { model.editing = nil }
+                Button("Set") { apply() }.disabled(VolumeEntry.parse(text) == nil)
+            }
+            if VolumeEntry.parse(text) == nil { Warning("Enter a whole number from 0 to 100.") }
+        }
+        .frame(minHeight: look.height)
+        .onAppear { text = String(Int((row.setting.volume * 100).rounded())); focused = true }
+        .onDisappear { if model.editing == row.id { model.editing = nil } }
+    }
+    private func apply() {
+        guard let level = VolumeEntry.parse(text) else { focused = true; return }
+        model.set(row) { $0 = AppSetting(volume: level) }
+        model.editing = nil
+    }
+}
+
+private struct AppList: View {
+    @ObservedObject var model: Model
+    let hidden: Bool
+    let back: () -> Void
+    var body: some View {
+        let prefs = model.snap.preferences
+        let apps = model.snap.callChoices.filter { !hidden || prefs.hidden.contains($0.id) }
+        PageTitle(hidden ? "Hidden Apps" : "Headphone Protection", hint: "Back to Settings", back: back)
+        if hidden {
+            Text(apps.isEmpty ? "Right-click an app and choose Hide App to keep it out of the mixer." : "Hidden apps keep their levels and pins. Active callers still appear.")
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text("Choose apps to mute on built-in speakers if headphones disconnect. The active caller is exempt. You may hear a brief sound before the mute takes effect.")
+                .fixedSize(horizontal: false, vertical: true)
+            if apps.isEmpty { Text("Play something to add an app here.") }
+        }
+        let list = VStack(spacing: 6) {
+            ForEach(apps) { app in
+                if hidden {
+                    HStack {
+                        Text(app.name).lineLimit(1)
+                        Spacer()
+                        Button("Show") { model.preference(\.hidden, app.id, false) }
+                            .accessibilityLabel("Show " + app.name)
+                    }
+                } else {
+                    SwitchRow(title: app.name, on: Binding(get: { prefs.protected.contains(app.id) },
+                                                          set: { model.preference(\.protected, app.id, $0) }))
+                }
+            }
+        }
+        if apps.count > 8 { ScrollView { list }.frame(height: 320) } else { list }
     }
 }

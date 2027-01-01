@@ -11,6 +11,31 @@
     { id: 'call', name: 'Video call', vol: 1, color: '#1f7d41' },
   ]
   let calling = false, restored = false, sound = null
+  const showHidden = $('showHidden')
+  if (showHidden) showHidden.onclick = () => { for (const app of apps) app.hidden = false; draw() }
+
+  let editor
+  function editVolume(a) {
+    editor?.close()
+    const form = document.createElement('form')
+    form.className = 'exact-volume'
+    form.innerHTML = '<span></span><input inputmode="numeric" required pattern="[0-9]+" size="3"> % <button type="button">Cancel</button><button>Set</button>'
+    const input = form.querySelector('input')
+    form.querySelector('span').textContent = a.name
+    input.value = Math.round(a.vol * 100)
+    input.setAttribute('aria-label', a.name + ' saved volume in percent')
+    const close = () => { editor = null; form.remove(); draw(); a.row.querySelector('b').focus() }
+    editor = { app: a, close }
+    form.querySelector('button').onclick = close
+    form.onkeydown = e => { if (e.key === 'Escape') close() }
+    input.oninput = () => input.setCustomValidity(Number(input.value) > 100 ? 'Enter 0 to 100' : '')
+    form.onsubmit = e => { e.preventDefault(); a.vol = Number(input.value) / 100; a.muted = false; close() }
+    a.row.after(form)
+    a.row.hidden = true
+    input.select()
+    input.focus()
+  }
+
   const banner = $('solo')
   let solo = null
   if (banner) banner.querySelector('button').onclick = () => { solo = null; draw() }
@@ -27,12 +52,40 @@
     input.addEventListener('pointerdown', () => hold(true))
     for (const e of ['pointerup', 'pointercancel', 'blur']) input.addEventListener(e, () => hold(false))
     r.querySelector('button').addEventListener('click', () => { a.muted = !a.muted; draw() })
+    if (showHidden) {
+      const label = r.querySelector('b')
+      label.className = 'editable-volume'
+      label.tabIndex = 0
+      label.setAttribute('role', 'button')
+      label.onclick = () => editVolume(a)
+      label.onkeydown = e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); editVolume(a) }
+      }
+      let fine
+      input.addEventListener('pointerdown', e => {
+        if (!e.shiftKey || e.button !== 0) return
+        e.preventDefault()
+        fine = { x: e.clientX, volume: a.vol }
+        input.setPointerCapture(e.pointerId)
+      })
+      input.addEventListener('pointermove', e => {
+        if (!fine) return
+        const steps = Math.round((e.clientX - fine.x) / 6)
+        if (steps || a.vol !== fine.volume) {
+          a.vol = Math.min(100, Math.max(0, Math.round(fine.volume * 100) + steps)) / 100
+          a.muted = false
+          draw()
+        }
+      })
+      input.addEventListener('lostpointercapture', () => { fine = null })
+    }
     if (banner) {
       const reset = () => { a.vol = 1; a.muted = false; draw() }
       input.addEventListener('dblclick', reset)
       r.title = 'Right-click to pin, solo or reset'
       r.addEventListener('contextmenu', event => {
         event.preventDefault()
+        editor?.close()
         const menu = document.createElement('div')
         menu.popover = 'auto'
         menu.className = 'mix-menu'
@@ -50,6 +103,7 @@
           for (const app of [...apps].sort((x, y) => rank(x) - rank(y))) $('rows').append(app.row)
         })
         option(solo === a ? 'End Solo' : 'Solo', () => { solo = solo === a ? null : a }, calling || a.muted || !a.vol)
+        if (showHidden && a.id !== 'call') option('Hide App', () => { a.hidden = true })
         option('Reset to 100%', reset)
         menu.ontoggle = () => { if (!menu.matches(':popover-open')) menu.remove() }
         document.body.append(menu)
@@ -78,7 +132,7 @@
     }
     for (const a of apps) {
       const now = heard(a), low = a.muted || now < a.vol - 0.001, q = s => a.row.querySelector(s)
-      a.row.hidden = a.id === 'call' && !calling
+      a.row.hidden = a.hidden || editor?.app === a || (a.id === 'call' && !calling)
       a.row.classList.toggle('muted', !!a.muted)
       // The knob stays inside the track, so the color has to stop at its middle.
       const end = v => v <= 0 ? '0' : v >= 1 ? '100%' : `calc(7px + (100% - 14px) * ${v})`
@@ -86,11 +140,13 @@
       q('.set').style.width = low ? end(a.vol) : '0'
       q('.knob').style.left = `calc((100% - 14px) * ${a.vol})`
       q('b').textContent = a.muted ? 'Muted' : Math.round(now * 100) + '%'
+      if (showHidden) q('b').setAttribute('aria-label', 'Edit ' + a.name + ' volume, ' + q('b').textContent)
       q('input').value = Math.round(a.vol * 100)
       q('input').setAttribute('aria-valuetext', a.muted ? 'Muted' : Math.round(a.vol * 100) + '%' + (solo && solo !== a ? ', silent during solo' : low ? `, lowered to ${Math.round(now * 100)}% by the call` : ''))
       q('button').setAttribute('aria-label', (a.muted ? 'Unmute ' : 'Mute ') + a.name)
       if (sound) sound.level(a.id, a.id === 'call' && !calling ? 0 : now * now)
     }
+    if (showHidden) showHidden.hidden = !apps.some(a => a.hidden)
     const music = heard(apps[0])
     const submerged = music <= 0.25
     if (duck.disabled !== submerged) splash(false)
@@ -104,7 +160,7 @@
     $('sound').textContent = sound ? 'Stop sound' : 'Play sound'
     pond.classList.toggle('playing', !!sound)
   }
-  $('call').addEventListener('click', () => { calling = !calling; restored = false; draw() })
+  $('call').addEventListener('click', () => { editor?.close(); calling = !calling; restored = false; draw() })
   $('restore').addEventListener('click', () => { restored = !restored; draw() })
   $('sound').addEventListener('click', () => { if (sound) { sound.stop(); sound = null } else sound = makeSound(); draw() })
   document.addEventListener('visibilitychange', () => { if (document.hidden && sound) { sound.stop(); sound = null; draw() } })

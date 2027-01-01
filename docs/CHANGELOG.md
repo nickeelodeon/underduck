@@ -11,6 +11,17 @@ How to write an entry:
 
 ## Unreleased
 
+## 0.4.1 - 2027-01-01
+
+Set exact volumes, hide apps and choose what gets muted when headphones disconnect.
+
+### Added
+- Click a percentage or Muted to type a volume from 0 to 100. Press Return to apply it and unmute, or Escape to cancel.
+- Hold Shift before dragging an app’s slider to adjust the volume in 1% steps.
+- Reset All Volumes in Settings lets you unmute every app and set it to 100% on the current output after confirmation.
+- Right-click an app to hide it without changing its volume. Bring it back in Settings under Hidden Apps.
+- In Settings under Headphone Protection, choose apps to mute if headphones disconnect and your Mac switches to its built-in speakers. You may hear a brief sound before the mute takes effect.
+
 ## 0.4.0 - 2027-01-01
 
 Keep favorite apps close and listen to one at a time.

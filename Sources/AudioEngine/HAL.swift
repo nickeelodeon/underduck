@@ -1,6 +1,7 @@
 import AudioToolbox
 import CoreAudio
 import Foundation
+import MixerCore
 
 public struct AudioError: Error, CustomStringConvertible {
     public let what: String, status: OSStatus
@@ -28,8 +29,8 @@ public enum HAL {
         guard withUnsafeMutablePointer(to: &v, { AudioObjectGetPropertyData(id, &a, 0, nil, &size, $0) }) == noErr else { return nil }
         return v?.takeRetainedValue() as String?
     }
-    static func ids(_ id: AudioObjectID, _ sel: AudioObjectPropertySelector) -> [AudioObjectID] {
-        var a = address(sel), size: UInt32 = 0
+    static func ids(_ id: AudioObjectID, _ sel: AudioObjectPropertySelector, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [AudioObjectID] {
+        var a = address(sel, scope), size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(id, &a, 0, nil, &size) == noErr, size > 0 else { return [] }
         var v = [AudioObjectID](repeating: 0, count: Int(size) / 4)
         guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &v) == noErr else { return [] }
@@ -55,6 +56,26 @@ public enum HAL {
         devices().filter { d in
             var a = address(kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioObjectPropertyScopeOutput), v: UInt32 = 0, size: UInt32 = 4
             return AudioObjectGetPropertyData(d, &a, 0, nil, &size, &v) == noErr && v == 1 && name(d) != "Underduck"
+        }
+    }
+    static func route(_ d: AudioObjectID, uid: String) -> HeadphoneGuard.Route {
+        var a = address(kAudioDevicePropertyDataSource, kAudioObjectPropertyScopeOutput)
+        var source: UInt32 = 0, size: UInt32 = 4
+        _ = AudioObjectGetPropertyData(d, &a, 0, nil, &size, &source)
+        // The analog jack can share a device UID with internal speakers.
+        if source == 0x6864706e { return .headphones(uid) } // hdpn
+        let terminals = ids(d, kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeOutput)
+            .compactMap { value($0, kAudioStreamPropertyTerminalType, UInt32(0)) }
+        if terminals.contains(kAudioStreamTerminalTypeHeadphones) { return .headphones(uid) }
+        let headphones = name(d).localizedCaseInsensitiveContains("headphone") ||
+            name(d).localizedCaseInsensitiveContains("AirPods") ||
+            uid.localizedCaseInsensitiveContains("headphone")
+        switch transport(d) {
+        case kAudioDeviceTransportTypeBuiltIn:
+            return headphones && source != 0x6973706b ? .headphones(uid) : .speakers
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE:
+            return terminals.contains(kAudioStreamTerminalTypeSpeaker) && !headphones ? .other : .headphones(uid)
+        default: return headphones ? .headphones(uid) : .other
         }
     }
     public static func isMuted(_ d: AudioObjectID) -> Bool {
@@ -93,8 +114,8 @@ public enum HAL {
 final class Listener {
     private let id: AudioObjectID, queue: DispatchQueue, block: AudioObjectPropertyListenerBlock
     private var addr: AudioObjectPropertyAddress
-    init(_ id: AudioObjectID, _ sel: AudioObjectPropertySelector, _ queue: DispatchQueue, _ f: @escaping () -> Void) {
-        self.id = id; self.queue = queue; addr = HAL.address(sel); block = { _, _ in f() }
+    init(_ id: AudioObjectID, _ sel: AudioObjectPropertySelector, _ queue: DispatchQueue, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal, _ f: @escaping () -> Void) {
+        self.id = id; self.queue = queue; addr = HAL.address(sel, scope); block = { _, _ in f() }
         AudioObjectAddPropertyListenerBlock(id, &addr, queue, block)
     }
     deinit { AudioObjectRemovePropertyListenerBlock(id, &addr, queue, block) }

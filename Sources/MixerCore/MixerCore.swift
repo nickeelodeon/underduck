@@ -98,6 +98,10 @@ public struct SettingsBook: Codable, Equatable, Sendable {
             entries[device, default: [:]][app] = s == AppSetting() ? nil : s
         }
     }
+    public mutating func reset(confirmed: String, current: String) {
+        guard !confirmed.isEmpty, confirmed == current else { return }
+        entries.removeValue(forKey: current)
+    }
     public func apps(on device: String) -> [String] { Array((entries[device] ?? [:]).keys) }
 }
 
@@ -245,5 +249,50 @@ public struct MixerControls: Sendable, Equatable {
 
     public func rank(_ id: String, caller: String?) -> Int {
         id == caller ? 0 : pins.contains(id) ? 1 : 2
+    }
+}
+
+public enum VolumeEntry {
+    public static func parse(_ text: String) -> Double? {
+        guard !text.isEmpty, text.utf8.allSatisfy({ (48...57).contains($0) }),
+              let n = Int(text), n <= 100 else { return nil }
+        return Double(n) / 100
+    }
+
+    /// Six points per step keeps short sliders as precise as full-width ones.
+    public static func fine(from start: Double, translation: Double) -> Double {
+        let steps = (translation / 6).rounded()
+        if steps == 0 { return start }
+        return min(100, max(0, (start * 100).rounded() + steps)) / 100
+    }
+}
+
+public struct AppPreferences: Equatable, Sendable, Codable {
+    public var hidden = Set<String>()
+    public var protected = Set<String>()
+    public init() {}
+    public func visible(_ id: String, caller: String?) -> Bool { id == caller || !hidden.contains(id) }
+}
+
+/// Only a fallback to internal speakers can trigger protection. Some Bluetooth
+/// devices disappear from the output list just after the default output changes.
+public struct HeadphoneGuard: Sendable {
+    public enum Route: Equatable, Sendable { case headphones(String), speakers, other }
+    private var previous: Route = .other
+    private var pending: (id: String, until: Double)?
+    public private(set) var active = false
+    public init() {}
+    public mutating func restore() { active = false; pending = nil }
+    public mutating func update(_ route: Route, now: Double, deliberate: Bool, connected: (String) -> Bool) {
+        defer { previous = route }
+        guard route == .speakers, !deliberate else { restore(); return }
+        if case let .headphones(id) = previous { pending = (id, now + 2) }
+        if let check = pending {
+            if now > check.until { pending = nil }
+            else if !connected(check.id) { active = true; pending = nil }
+        }
+    }
+    public func mutes(_ id: String, selected: Set<String>, caller: String?) -> Bool {
+        active && id != caller && selected.contains(id)
     }
 }

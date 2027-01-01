@@ -692,3 +692,11 @@ footer a:hover { text-decoration: underline }
 #solo span::before { mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M2 13V9a8 8 0 0 1 16 0v4' fill='none' stroke='black' stroke-width='2'/%3E%3Crect x='1' y='10' width='5' height='8' rx='2'/%3E%3Crect x='14' y='10' width='5' height='8' rx='2'/%3E%3C/svg%3E") center / contain no-repeat }
 .row.pinned p::before { clip-path: polygon(16% 0,84% 0,68% 20%,68% 39%,90% 60%,90% 67%,55% 67%,50% 100%,45% 67%,10% 67%,10% 60%,32% 39%,32% 20%) }
 .row.pinned p b { margin-left: auto }
+
+.editable-volume { pointer-events: auto; cursor: text }
+.editable-volume:hover { text-decoration: underline }
+.exact-volume { display: flex; align-items: center; gap: 5px; min-height: 46px; margin-top: 12px; font-size: 14px }
+.exact-volume span { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.exact-volume input { width: 46px; border: 1px solid #8888; border-radius: 6px; text-align: center; padding: 4px; color: inherit; background: transparent }
+.exact-volume button, #showHidden { color: inherit; background: #8882; border: 0; border-radius: 7px; padding: 5px 8px }
+#showHidden { margin-top: 12px; font-size: 14px }

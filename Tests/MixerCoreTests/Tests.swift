@@ -433,3 +433,77 @@ private func run(_ s: OpaquePointer, frames: Int, inCh: UInt32 = 2, outCh: UInt3
     #expect(d.update([muted, next], now: 3) == zoom)
     #expect(d.update([next, muted], now: 3.5) == chrome)
 }
+
+@Test func exactVolumeRequiresAnIntegerPercent() {
+    for invalid in ["", "-1", "101", "1.5", "4e1", "8%", " 6", "+5"] {
+        #expect(VolumeEntry.parse(invalid) == nil)
+    }
+    for n in 0...100 { #expect(VolumeEntry.parse(String(n)) == Double(n) / 100) }
+}
+
+@Test func shiftDragIsRelativeAndClamped() {
+    #expect(VolumeEntry.fine(from: 0.657, translation: 0) == 0.657)
+    #expect(VolumeEntry.fine(from: 0.6, translation: 6) == 0.61)
+    #expect(VolumeEntry.fine(from: 0.6, translation: -12) == 0.58)
+    #expect(VolumeEntry.fine(from: 0.01, translation: -100) == 0)
+    #expect(VolumeEntry.fine(from: 0.99, translation: 100) == 1)
+}
+
+@Test func resetIsScopedToConfirmedOutputAndIncludesClosedApps() {
+    var book = SettingsBook()
+    book["hidden", "a"] = AppSetting(volume: 0.5, muted: true)
+    book["closed", "a"] = AppSetting(volume: 0.25)
+    book["closed", "b"] = AppSetting(volume: 0.75, muted: true)
+    let before = book
+    book.reset(confirmed: "a", current: "b")
+    #expect(book == before)
+    book.reset(confirmed: "a", current: "a")
+    #expect(book.apps(on: "a").isEmpty)
+    #expect(book["hidden", "a"] == AppSetting())
+    #expect(book["closed", "b"] == before["closed", "b"])
+}
+
+@Test func hidingAndProtectionSurviveRelaunchWithoutHidingTheCaller() throws {
+    var prefs = AppPreferences()
+    #expect(prefs.protected.isEmpty)
+    prefs.hidden.insert(zoom)
+    prefs.protected.insert(chrome)
+    let saved = try JSONDecoder().decode(AppPreferences.self, from: JSONEncoder().encode(prefs))
+    #expect(saved == prefs)
+    #expect(!saved.visible(zoom, caller: nil))
+    #expect(saved.visible(zoom, caller: zoom))
+    prefs.hidden.remove(zoom)
+    #expect(prefs.visible(zoom, caller: nil))
+}
+
+@Test func headphoneFallbackExemptsCallerAndRestores() {
+    var guardState = HeadphoneGuard()
+    guardState.update(.speakers, now: 0, deliberate: false) { _ in false }
+    #expect(!guardState.active)
+    guardState.update(.headphones("jack"), now: 1, deliberate: false) { _ in true }
+    guardState.update(.speakers, now: 2, deliberate: false) { _ in false }
+    #expect(guardState.mutes(chrome, selected: [chrome], caller: zoom))
+    #expect(!guardState.mutes(zoom, selected: [zoom], caller: zoom))
+    #expect(!guardState.mutes(chrome, selected: [], caller: nil))
+    guardState.restore()
+    guardState.update(.speakers, now: 3, deliberate: false) { _ in false }
+    #expect(!guardState.active)
+}
+
+@Test func bluetoothRemovalMayFollowTheOutputChange() {
+    var g = HeadphoneGuard()
+    let pods = HeadphoneGuard.Route.headphones("pods")
+    g.update(pods, now: 0, deliberate: false) { _ in true }
+    g.update(.speakers, now: 1, deliberate: false) { _ in true }
+    #expect(!g.active)
+    g.update(.speakers, now: 1.5, deliberate: false) { _ in false }
+    #expect(g.active)
+    g.update(pods, now: 2, deliberate: false) { _ in true }
+    #expect(!g.active)
+    g.update(.speakers, now: 3, deliberate: true) { _ in false }
+    #expect(!g.active)
+    g.update(pods, now: 4, deliberate: false) { _ in true }
+    g.update(.speakers, now: 5, deliberate: false) { _ in true }
+    g.update(.speakers, now: 9, deliberate: false) { _ in false }
+    #expect(!g.active)
+}

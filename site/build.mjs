@@ -62,7 +62,18 @@ const released = text => done.some(e => e.groups.some(g => g.items.some(t => t.i
 const install = site.download ? read(join(src, 'install.html'), 'utf8').trim() : ''
 const openSource = site.source ? read(join(src, 'open-source.html'), 'utf8').trim() : ''
 const mixerControls = released('Pin an app to the top') || process.env.PREVIEW_MIXER === '1'
+const precision = released('Click a percentage or Muted') || process.env.PREVIEW_041 === '1'
 const vars = {
+  precisionDemo: precision ? '<button type="button" id="showHidden" hidden>Show hidden apps</button>' : '',
+  precisionPrivacy: precision ? ' Hidden apps and headphone protection choices are saved locally too.' : '',
+  precisionHelp: precision ? `<details id="exact"><summary><span>How do I set an exact volume or reset every app?</span></summary>
+  <p>Click a percentage or <b>Muted</b> to edit the saved volume, even during a call or Solo. Enter a whole number from 0 to 100. Return applies and unmutes. Escape cancels. Hold Shift before dragging to adjust in 1% steps.</p>
+  <p>In Settings, choose <b>Reset All Volumes…</b> and check the output name. Confirming unmutes every app on that output and sets it to 100%, including closed and hidden apps. Other outputs and your Mac’s volume stay as they were.</p></details>
+<details id="hidden"><summary><span>How do I hide an app or bring it back?</span></summary>
+  <p>Right-click its row and choose <b>Hide App</b>. This keeps its level and pin across outputs. Active callers still appear. In <b>Settings → Hidden Apps</b>, click <b>Show</b> to bring an app back.</p></details>
+<details id="headphones"><summary><span>What happens if my headphones disconnect?</span></summary>
+  <p>In <b>Settings → Headphone Protection</b>, turn on the apps you want Underduck to mute when your Mac falls back to built-in speakers. This is off by default. The active caller is exempt. Click <b>Restore</b> in the mixer or switch back to headphones to hear the saved levels again.</p>
+  <p>Detection depends on how macOS identifies each device. Some devices may not be recognized, and you may hear sound before muting takes effect.</p></details>` : '',
   controlPrivacy: mixerControls ? ' Pinned apps and the keyboard shortcut setting stay on this Mac. Solo is temporary.' : '',
   controlDemo: mixerControls ? '<div id="solo" class="oncall" hidden><span role="status"></span><button type="button">End Solo</button></div>' : '',
   controlHelp: mixerControls ? `<details id="controls"><summary><span>How do I pin, solo or reset an app?</span></summary>

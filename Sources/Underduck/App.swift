@@ -41,7 +41,17 @@ import SwiftUI
         accessible.appearance = MixerAppearance(surface: .solid, highContrast: true, slider: .filled, meters: .mono, size: .large)
         let compact = Model(preview: snap(call: true))
         compact.appearance = MixerAppearance(surface: .glass, accent: .custom, slider: .filled, meters: .colorful, size: .compact)
+        let guarded = Model(preview: snap(call: false))
+        guarded.snap.preferences.hidden = ["us.zoom.xos"]
+        guarded.snap.preferences.protected = ["com.spotify.client"]
+        guarded.snap.device = "MacBook Pro Speakers"
+        guarded.snap.protecting = true
+        let editing = Model(preview: snap(call: false, muted: true))
+        editing.editing = "com.google.Chrome"
         let states: [(String, Model, Panel.Page, Bool)] = [
+            ("editor", editing, .mixer, false), ("fallback", guarded, .mixer, false),
+            ("hidden", guarded, .hidden, false), ("protection", guarded, .protection, false),
+            ("reset", guarded, .reset("a", "MacBook Pro Speakers"), false),
             ("solo", Model(preview: { var s = snap(call: false); s.controls.pins = ["com.spotify.client", "us.zoom.xos"]; s.controls.solo = "com.spotify.client"; return s }()), .mixer, false),
             ("minimal", minimal, .mixer, false),
             ("accessible", accessible, .mixer, false), ("compact", compact, .mixer, false),
@@ -158,6 +168,23 @@ import SwiftUI
                            windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1).map { NSApp.sendEvent($0) }
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         picture("3-click")
+        out.append("EXACT ENTRY")
+        for style in [MixerAppearance.SliderStyle.slim, .filled] {
+            m.appearance.slider = style
+            m.snap.rows[1].setting = AppSetting(volume: 0.55, muted: true)
+            for (digits, key) in [("101", UInt16(36)), ("24", 53), ("37", 36)] {
+                m.editing = "com.google.Chrome"
+                RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+                if let field = w.firstResponder as? NSTextView {
+                    field.selectAll(nil)
+                    field.insertText(digits, replacementRange: field.selectedRange())
+                    press(key, key == 36 ? "\r" : "\u{1b}")
+                    out.append("  \(style) \(digits) \(key == 36 ? "Return" : "Escape"): " + now() + (m.editing == nil ? " closed" : " editing"))
+                } else { out.append("  Editor did not receive focus") }
+                m.editing = nil
+                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            }
+        }
         w.orderOut(nil)
         return out.joined(separator: "\n")
     }
@@ -284,7 +311,7 @@ import SwiftUI
     func set(_ row: MixerRow, _ f: (inout AppSetting) -> Void) {
         guard let i = snap.rows.firstIndex(where: { $0.id == row.id }) else { return }
         f(&snap.rows[i].setting)
-        if !preview { mixer.set(row.id, snap.rows[i].setting) }
+        if !preview { mixer.set(row.id, snap.rows[i].setting, on: snap.outputID) }
     }
     private let shortcut = MixerShortcut()
     @Published private(set) var shortcutOn = false
@@ -297,6 +324,20 @@ import SwiftUI
     }
     func pin(_ id: String, _ on: Bool) { if !preview { mixer.setPinned(id, on) } }
     func solo(_ id: String?) { if !preview { mixer.setSolo(id) } }
+    @Published var editing: String?
+    func preference(_ key: WritableKeyPath<AppPreferences, Set<String>>, _ id: String, _ on: Bool) {
+        if !preview { mixer.setPreference(key, id: id, on: on) }
+        else if on { snap.preferences[keyPath: key].insert(id) }
+        else { snap.preferences[keyPath: key].remove(id) }
+    }
+    func resetVolumes(on id: String) {
+        guard id == snap.outputID else { return }
+        if !preview { mixer.resetVolumes(on: id) }
+        else { for i in snap.rows.indices { snap.rows[i].setting = AppSetting() } }
+    }
+    func restoreSpeakers() {
+        if preview { snap.protecting = false } else { mixer.restoreSpeakers() }
+    }
     func setExempt(_ id: String, _ on: Bool) {
         guard let i = snap.callChoices.firstIndex(where: { $0.id == id }) else { return }
         snap.callChoices[i].exempt = on
